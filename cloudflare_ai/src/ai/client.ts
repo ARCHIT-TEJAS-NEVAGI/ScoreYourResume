@@ -30,6 +30,10 @@ export async function runTextGeneration(env: Env, system: string, user: string):
     });
   } catch (err) {
     console.error('[cloudflare-ai] Workers AI run failed:', err);
+    const detail = err instanceof Error ? err.message : '';
+    if (detail.includes('4006') || detail.toLowerCase().includes('neurons')) {
+      throw errors.aiFailed('Daily AI inference quota reached. Try again after 00:00 UTC or switch to a smaller model.');
+    }
     throw errors.aiFailed();
   }
 

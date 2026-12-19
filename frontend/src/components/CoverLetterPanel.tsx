@@ -58,25 +58,25 @@ export function CoverLetterPanel({ detail }: CoverLetterPanelProps) {
 
   return (
     <div className="p-6 space-y-6">
-      <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 flex flex-col md:flex-row md:items-end justify-between gap-4">
+      <div className="rounded-xl bg-paper border border-rule p-4 flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="grid sm:grid-cols-2 gap-3 flex-1">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
+            <label className="block text-[11px] font-mono uppercase tracking-[0.1em] text-ink-muted mb-1">
               Recipient Name / Title
             </label>
             <input
               type="text"
               value={recipientName}
               onChange={(e) => setRecipientName(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-rule bg-cream px-3 py-2 text-sm text-ink focus:outline-none focus:border-ink"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Tone</label>
+            <label className="block text-[11px] font-mono uppercase tracking-[0.1em] text-ink-muted mb-1">Tone</label>
             <select
               value={tone}
               onChange={(e) => setTone(e.target.value as 'formal' | 'enthusiastic' | 'concise')}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-rule bg-cream px-3 py-2 text-sm text-ink focus:outline-none focus:border-ink"
             >
               <option value="formal">Formal &amp; Executive</option>
               <option value="enthusiastic">Enthusiastic &amp; Collaborative</option>
@@ -90,7 +90,7 @@ export function CoverLetterPanel({ detail }: CoverLetterPanelProps) {
             type="button"
             disabled={loading}
             onClick={handleGenerate}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-medium transition"
+            className="btn-ink inline-flex items-center gap-2 px-4 py-2.5 rounded-lg disabled:opacity-60 text-sm font-semibold"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
             {letter ? 'Regenerate Cover Letter' : 'Generate Cover Letter & Pitch'}
@@ -99,7 +99,7 @@ export function CoverLetterPanel({ detail }: CoverLetterPanelProps) {
             <button
               type="button"
               onClick={handleDownloadPdf}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition"
+              className="btn-accent inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold"
             >
               <Download className="w-4 h-4" />
               Download Cover Letter PDF
@@ -132,22 +132,22 @@ export function CoverLetterPanel({ detail }: CoverLetterPanelProps) {
             <p className="text-sm font-medium text-slate-800 pt-2">{letter.closing}</p>
           </div>
 
-          <div className="bg-indigo-50/70 rounded-xl border border-indigo-200 p-5 space-y-3 h-fit">
+          <div className="bg-terracotta-soft/70 rounded-xl border border-terracotta-border p-5 space-y-3 h-fit">
             <div className="flex items-center justify-between">
               <h4 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                <Send className="w-4 h-4 text-indigo-600" />
+                <Send className="w-4 h-4 text-terracotta" />
                 Recruiter / LinkedIn Pitch
               </h4>
               <button
                 type="button"
                 onClick={handleCopyOutreach}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-indigo-200 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-cream border border-terracotta-border text-xs font-semibold text-terracotta hover:bg-terracotta-soft"
               >
                 {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 {copied ? 'Copied' : 'Copy'}
               </button>
             </div>
-            <p className="text-xs text-slate-700 leading-relaxed bg-white rounded-lg p-3 border border-indigo-100">
+            <p className="text-xs text-ink-soft leading-relaxed bg-cream rounded-lg p-3 border border-terracotta-border/60">
               {letter.recruiterOutreachMessage}
             </p>
           </div>

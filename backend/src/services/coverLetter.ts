@@ -58,6 +58,7 @@ export async function generateCoverLetterPackage(
         headers,
         body: JSON.stringify({
           resume,
+          companyProfile: doc.companyProfile || null,
           companyName: doc.companyName,
           jobTitle: doc.jobTitle,
           matchedKeywords,

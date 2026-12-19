@@ -23,6 +23,7 @@ import {
   type ParserJobDescriptionResponse,
   type ParserResumeResponse,
 } from './clients.js';
+import { researchCompany } from './companyResearch.js';
 import { computeResumeDiff } from './diff.js';
 import { buildImprovementPlan } from './improver.js';
 import { normalizeResumeForRenderer } from './normalizer.js';
@@ -234,6 +235,13 @@ export async function runGenerationPipeline(
       { $set: { jobDescriptionId: jdDoc._id } },
     );
 
+    emit('researching', `Researching ${input.companyName} & role context for ${input.jobTitle}...`);
+    const companyProfile = await researchCompany(
+      input.companyName,
+      input.jobTitle,
+      parsedJd.text,
+    );
+
     let atsKeywords: Record<string, unknown>;
     let optimized: { resume: Record<string, unknown>; atsAnalysis: Record<string, unknown> };
     let verificationReport: Record<string, unknown>;
@@ -242,15 +250,24 @@ export async function runGenerationPipeline(
     let pageCount = 1;
 
     if (config.orchestratorMode === 'n8n') {
-      emit('keywords', 'Triggering n8n Master Workflow...');
+      emit('keywords', 'Triggering orchestration workflow...');
       const n8nResult = await triggerN8nWorkflow(config, {
         requestId: input.requestId,
         template: input.template,
         density,
         companyName: input.companyName,
         jobTitle: input.jobTitle,
+        companyProfile,
         resume: { text: parsedResume.text, data: parsedResume.data || {} },
-        jobDescription: { text: parsedJd.text, data: parsedJd.data || {} },
+        jobDescription: {
+          text: parsedJd.text,
+          data: {
+            ...(parsedJd.data || {}),
+            targetCompany: input.companyName,
+            targetRole: input.jobTitle,
+            companyProfile,
+          },
+        },
       });
 
       if (!n8nResult.optimized || !n8nResult.verificationReport) {
@@ -280,12 +297,26 @@ export async function runGenerationPipeline(
       }
     } else {
       const resumeInput = { text: parsedResume.text, data: parsedResume.data || {} };
-      const jdInput = { text: parsedJd.text, data: parsedJd.data || {} };
+      const jdInput = {
+        text: parsedJd.text,
+        data: {
+          ...(parsedJd.data || {}),
+          targetCompany: input.companyName,
+          targetRole: input.jobTitle,
+          companyProfile,
+        },
+      };
 
-      emit('keywords', 'Analyzing job description & extracting ATS keywords...');
-      atsKeywords = await callCloudflareKeywords(config, jdInput);
+      emit('keywords', `Extracting ATS keywords for ${input.jobTitle} at ${input.companyName}...`);
+      const extractedKeywords = await callCloudflareKeywords(config, jdInput);
+      atsKeywords = {
+        ...extractedKeywords,
+        targetCompany: input.companyName,
+        targetRole: input.jobTitle,
+        companyProfile,
+      };
 
-      emit('optimizing', 'Optimizing resume content for ATS alignment...');
+      emit('optimizing', `Tailoring resume specifically for ${input.companyName}...`);
       const fallbackName =
         ((parsedResume.data?.contact as Record<string, unknown> | undefined)?.name as string) ||
         input.user.name;
@@ -431,6 +462,7 @@ export async function runGenerationPipeline(
       jobDescriptionId: jdDoc._id!,
       companyName: input.companyName.slice(0, 200),
       jobTitle: input.jobTitle.slice(0, 200),
+      companyProfile: companyProfile as unknown as Record<string, unknown>,
       template: input.template,
       density,
       pageCount,

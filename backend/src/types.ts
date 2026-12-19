@@ -73,6 +73,7 @@ export interface GeneratedResumeDoc {
   jobDescriptionId: ObjectId;
   companyName: string;
   jobTitle: string;
+  companyProfile?: Record<string, unknown>;
   template: TemplateKey;
   density?: DensityKey;
   pageCount?: number;

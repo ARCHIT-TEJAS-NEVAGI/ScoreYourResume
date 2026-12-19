@@ -3,9 +3,11 @@ import {
   AlertTriangle,
   ArrowRight,
   BarChart3,
+  Building2,
   CheckCircle2,
   Code2,
   Download,
+  ExternalLink,
   Eye,
   FileText,
   GitCompare,
@@ -34,10 +36,10 @@ interface ResultViewProps {
 }
 
 function getScoreStyle(score: number) {
-  if (score >= 90) return { label: 'Excellent', ring: 'text-emerald-600 bg-emerald-50 border-emerald-200' };
-  if (score >= 75) return { label: 'Strong', ring: 'text-indigo-600 bg-indigo-50 border-indigo-200' };
-  if (score >= 60) return { label: 'Fair', ring: 'text-amber-600 bg-amber-50 border-amber-200' };
-  return { label: 'Needs Work', ring: 'text-rose-600 bg-rose-50 border-rose-200' };
+  if (score >= 90) return { label: 'Excellent', ring: 'text-forest bg-forest-soft border-forest-border' };
+  if (score >= 75) return { label: 'Strong', ring: 'text-ink bg-linen border-rule' };
+  if (score >= 60) return { label: 'Fair', ring: 'text-ochre bg-ochre-soft border-ochre-border' };
+  return { label: 'Needs Work', ring: 'text-terracotta bg-terracotta-soft border-terracotta-border' };
 }
 
 type SectionKey = 'summary' | 'skills' | 'experience' | 'projects';
@@ -201,37 +203,37 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
   return (
     <div className="space-y-6">
       {/* Header Summary Card */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+      <div className="paper-card rounded-2xl p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start gap-4">
             <div
               className={`w-20 h-20 rounded-2xl border flex flex-col items-center justify-center shrink-0 ${scoreMeta.ring}`}
             >
-              <span className="text-2xl font-bold leading-none">{detail.atsScore}</span>
-              <span className="text-[11px] font-semibold uppercase tracking-wide mt-1">
+              <span className="font-mono text-2xl font-bold leading-none">{detail.atsScore}</span>
+              <span className="text-[10px] font-mono uppercase tracking-wider mt-1">
                 {scoreMeta.label}
               </span>
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-lg font-bold text-slate-900">
-                  {detail.jobTitle} — {detail.companyName}
+                <h2 className="font-serif text-3xl text-ink leading-none">
+                  {detail.jobTitle} <span className="italic text-ink-muted">for</span> {detail.companyName}
                 </h2>
-                <span className="px-2.5 py-0.5 text-xs font-medium rounded-full bg-slate-100 text-slate-700 capitalize">
+                <span className="px-2.5 py-0.5 text-[11px] font-mono rounded-full bg-linen text-ink-soft capitalize">
                   {detail.template} · {detail.density || 'standard'}
                 </span>
                 <span
-                  className={`px-2.5 py-0.5 text-xs font-medium rounded-full ${
+                  className={`px-2.5 py-0.5 text-[11px] font-mono font-medium rounded-full border ${
                     (detail.pageCount || 1) === 1
-                      ? 'bg-emerald-50 text-emerald-700'
-                      : 'bg-amber-50 text-amber-700'
+                      ? 'bg-forest-soft text-forest border-forest-border'
+                      : 'bg-ochre-soft text-ochre border-ochre-border'
                   }`}
                 >
                   {detail.pageCount || 1} {(detail.pageCount || 1) === 1 ? 'Page (Ideal)' : 'Pages'}
                 </span>
                 {typeof detail.previousAtsScore === 'number' && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-                    Improved: {detail.previousAtsScore}
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-mono font-semibold rounded-full bg-terracotta-soft text-terracotta-dark border border-terracotta-border">
+                    {detail.previousAtsScore}
                     <ArrowRight className="w-3 h-3" />
                     {detail.atsScore}
                     {scoreDelta !== null && scoreDelta > 0 ? ` (+${scoreDelta})` : ''}
@@ -239,10 +241,10 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
                 )}
                 {verification && (
                   <span
-                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-medium rounded-full ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-medium rounded-full border ${
                       verification.passed
-                        ? 'bg-emerald-50 text-emerald-700'
-                        : 'bg-rose-50 text-rose-700'
+                        ? 'bg-forest-soft text-forest border-forest-border'
+                        : 'bg-terracotta-soft text-terracotta-dark border-terracotta-border'
                     }`}
                   >
                     <ShieldCheck className="w-3.5 h-3.5" />
@@ -250,15 +252,15 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-500 mt-1">
-                Generated {new Date(detail.generatedAt).toLocaleString()} · {detail.wordCount ?? '—'} words · ID: {detail.id}
+              <p className="text-xs font-mono text-ink-muted mt-1.5">
+                {new Date(detail.generatedAt).toLocaleString()} · {detail.wordCount ?? '—'} words · {detail.id}
               </p>
 
               {verification && (
-                <div className="flex flex-wrap gap-4 mt-2.5 text-xs text-slate-600">
-                  <span>Truthfulness: <strong>{verification.truthfulnessScore ?? '—'}%</strong></span>
-                  <span>ATS Compliance: <strong>{verification.atsComplianceScore ?? '—'}%</strong></span>
-                  <span>Info Retention: <strong>{verification.informationRetentionScore ?? '—'}%</strong></span>
+                <div className="flex flex-wrap gap-4 mt-2.5 text-xs text-ink-soft">
+                  <span>Truthfulness: <strong className="font-mono text-ink">{verification.truthfulnessScore ?? '—'}%</strong></span>
+                  <span>ATS Compliance: <strong className="font-mono text-ink">{verification.atsComplianceScore ?? '—'}%</strong></span>
+                  <span>Info Retention: <strong className="font-mono text-ink">{verification.informationRetentionScore ?? '—'}%</strong></span>
                 </div>
               )}
             </div>
@@ -270,7 +272,7 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
                 type="button"
                 disabled={compacting}
                 onClick={handleCompact}
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 disabled:opacity-60 text-amber-800 text-xs font-semibold transition"
+                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-lg border border-ochre-border bg-ochre-soft hover:bg-ochre-soft/70 disabled:opacity-60 text-ochre text-xs font-semibold transition"
               >
                 {compacting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Minimize2 className="w-3.5 h-3.5" />}
                 Tighten to 1 Page
@@ -280,7 +282,7 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
               type="button"
               disabled={downloading !== null}
               onClick={() => handleDownload('pdf')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-medium shadow-sm transition"
+              className="btn-accent inline-flex items-center gap-2 px-4 py-2.5 rounded-lg disabled:opacity-60 text-sm font-semibold"
             >
               <Download className="w-4 h-4" />
               {downloading === 'pdf'
@@ -293,7 +295,7 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
               type="button"
               disabled={downloading !== null}
               onClick={() => handleDownload('html')}
-              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg border border-slate-300 hover:bg-slate-50 disabled:opacity-60 text-slate-700 text-sm font-medium transition"
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg border border-rule bg-cream hover:border-ink-muted disabled:opacity-60 text-ink text-sm font-semibold transition"
             >
               <FileText className="w-4 h-4" />
               HTML
@@ -301,19 +303,64 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
           </div>
         </div>
 
-        {dlError && <p className="mt-3 text-sm text-rose-600">{dlError}</p>}
+        {dlError && <p className="mt-3 text-sm text-terracotta-dark">{dlError}</p>}
       </div>
 
+      {/* Target Company Brief */}
+      {detail.companyProfile && (detail.companyProfile.summary || detail.companyProfile.focusKeywords.length > 0) && (
+        <div className="paper-card rounded-2xl p-5 flex flex-col md:flex-row md:items-start justify-between gap-4 bg-paper/70">
+          <div className="space-y-1.5 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-terracotta">
+                <Building2 className="w-3.5 h-3.5" />
+                Target Company Brief
+              </span>
+              {detail.companyProfile.description && (
+                <span className="text-[11px] text-ink-muted">· {detail.companyProfile.description}</span>
+              )}
+            </div>
+            {detail.companyProfile.summary && (
+              <p className="text-xs text-ink-soft leading-relaxed">
+                {detail.companyProfile.summary}
+              </p>
+            )}
+            {detail.companyProfile.focusKeywords.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {detail.companyProfile.focusKeywords.map((kw) => (
+                  <span
+                    key={kw}
+                    className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-cream border border-rule text-ink-soft capitalize"
+                  >
+                    {kw}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          {detail.companyProfile.sourceUrl && (
+            <a
+              href={detail.companyProfile.sourceUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rule bg-cream hover:border-ink-muted text-xs font-semibold text-ink shrink-0 transition"
+            >
+              Source
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
+        </div>
+      )}
+
       {/* Tabs */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="border-b border-slate-200 px-6 flex flex-wrap items-center gap-5">
+      <div className="paper-card rounded-2xl overflow-hidden">
+        <div className="border-b border-rule px-6 flex flex-wrap items-center gap-5 bg-paper/40">
           <button
             type="button"
             onClick={() => setTab('improve')}
-            className={`py-3.5 text-sm font-medium border-b-2 inline-flex items-center gap-2 transition ${
+            className={`py-3.5 text-sm font-semibold border-b-2 inline-flex items-center gap-2 transition ${
               tab === 'improve'
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                ? 'border-terracotta text-terracotta'
+                : 'border-transparent text-ink-muted hover:text-ink'
             }`}
           >
             <Wand2 className="w-4 h-4" />
@@ -322,10 +369,10 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
           <button
             type="button"
             onClick={() => setTab('preview')}
-            className={`py-3.5 text-sm font-medium border-b-2 inline-flex items-center gap-2 transition ${
+            className={`py-3.5 text-sm font-semibold border-b-2 inline-flex items-center gap-2 transition ${
               tab === 'preview'
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                ? 'border-terracotta text-terracotta'
+                : 'border-transparent text-ink-muted hover:text-ink'
             }`}
           >
             <Eye className="w-4 h-4" />
@@ -334,10 +381,10 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
           <button
             type="button"
             onClick={() => setTab('analysis')}
-            className={`py-3.5 text-sm font-medium border-b-2 inline-flex items-center gap-2 transition ${
+            className={`py-3.5 text-sm font-semibold border-b-2 inline-flex items-center gap-2 transition ${
               tab === 'analysis'
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                ? 'border-terracotta text-terracotta'
+                : 'border-transparent text-ink-muted hover:text-ink'
             }`}
           >
             <BarChart3 className="w-4 h-4" />
@@ -346,10 +393,10 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
           <button
             type="button"
             onClick={() => setTab('cover')}
-            className={`py-3.5 text-sm font-medium border-b-2 inline-flex items-center gap-2 transition ${
+            className={`py-3.5 text-sm font-semibold border-b-2 inline-flex items-center gap-2 transition ${
               tab === 'cover'
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                ? 'border-terracotta text-terracotta'
+                : 'border-transparent text-ink-muted hover:text-ink'
             }`}
           >
             <Mail className="w-4 h-4" />
@@ -358,10 +405,10 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
           <button
             type="button"
             onClick={() => setTab('json')}
-            className={`py-3.5 text-sm font-medium border-b-2 inline-flex items-center gap-2 transition ${
+            className={`py-3.5 text-sm font-semibold border-b-2 inline-flex items-center gap-2 transition ${
               tab === 'json'
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                ? 'border-terracotta text-terracotta'
+                : 'border-transparent text-ink-muted hover:text-ink'
             }`}
           >
             <Code2 className="w-4 h-4" />
@@ -371,10 +418,10 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
 
         {tab === 'improve' && (
           <div className="p-6 space-y-8">
-            <div className="rounded-xl bg-gradient-to-r from-indigo-50 via-slate-50 to-emerald-50 border border-indigo-100 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="rounded-xl bg-gradient-to-r from-terracotta-soft/70 via-paper to-forest-soft/70 border border-rule p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-indigo-600" />
+                <h3 className="text-sm font-bold text-ink flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-terracotta" />
                   Select Improvements &amp; High-Level Section Keywords
                 </h3>
                 <p className="text-xs text-slate-600 mt-0.5">
@@ -422,7 +469,7 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
                       <div>
                         <div className="flex items-center justify-between">
                           <h5 className="text-sm font-semibold text-slate-900">{group.label}</h5>
-                          <span className="text-[11px] font-medium text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full">
+                          <span className="text-[11px] font-mono font-medium text-terracotta bg-terracotta-soft border border-terracotta-border px-2 py-0.5 rounded-full">
                             {chosen.length} selected
                           </span>
                         </div>
@@ -439,8 +486,8 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
                               onClick={() => toggleKeyword(group.section, kw)}
                               className={`px-2.5 py-1 rounded-full text-xs font-medium border transition ${
                                 active
-                                  ? 'bg-indigo-600 text-white border-indigo-600'
-                                  : 'bg-white text-slate-700 border-slate-300 hover:border-indigo-400'
+                                  ? 'bg-ink text-cream border-ink'
+                                  : 'bg-cream text-ink-soft border-rule hover:border-terracotta'
                               }`}
                             >
                               {active ? '✓ ' : '+ '}
@@ -464,7 +511,7 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
                             }
                           }}
                           placeholder={`Add custom ${group.section} keyword...`}
-                          className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          className="flex-1 rounded-lg border border-rule bg-cream px-2.5 py-1.5 text-xs focus:outline-none focus:border-ink"
                         />
                         <button
                           type="button"
@@ -490,15 +537,15 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
                       key={item.id}
                       className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition ${
                         checked
-                          ? 'border-indigo-400 bg-indigo-50/40'
-                          : 'border-slate-200 hover:border-slate-300 bg-white'
+                          ? 'border-terracotta bg-terracotta-soft/50'
+                          : 'border-rule hover:border-ink-muted bg-cream'
                       }`}
                     >
                       <input
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleSuggestion(item.id)}
-                        className="mt-1 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        className="mt-1 rounded border-rule text-terracotta focus:ring-terracotta"
                       />
                       <div className="flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -533,7 +580,7 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
                 value={customNotes}
                 onChange={(e) => setCustomNotes(e.target.value)}
                 placeholder="e.g. Reduced API p95 latency by 40%, led a team of 4 engineers..."
-                className="w-full rounded-xl border border-slate-300 p-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full rounded-xl border border-rule bg-paper/50 p-3 text-sm text-ink focus:outline-none focus:bg-cream focus:border-ink"
               />
             </div>
 
@@ -614,7 +661,7 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
             {breakdown && (
               <div className="space-y-3">
                 <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                  <BarChart3 className="w-4 h-4 text-indigo-600" />
+                  <BarChart3 className="w-4 h-4 text-terracotta" />
                   5-Factor ATS Rubric Breakdown
                 </h3>
                 <div className="grid sm:grid-cols-5 gap-3">
@@ -636,7 +683,7 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
                             item.val >= 80
                               ? 'bg-emerald-500'
                               : item.val >= 60
-                                ? 'bg-indigo-500'
+                                ? 'bg-ink'
                                 : 'bg-amber-500'
                           }`}
                           style={{ width: `${Math.min(100, Math.max(0, item.val))}%` }}
@@ -697,7 +744,7 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
             {diff && (
               <div className="pt-6 border-t border-slate-100 space-y-4">
                 <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                  <GitCompare className="w-4 h-4 text-indigo-600" />
+                  <GitCompare className="w-4 h-4 text-terracotta" />
                   Original vs. Optimized Side-by-Side Diff
                 </h3>
 
@@ -729,7 +776,7 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
                               {exp.addedKeywords.map((kw) => (
                                 <span
                                   key={kw}
-                                  className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-700"
+                                  className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-terracotta-soft text-terracotta border border-terracotta-border"
                                 >
                                   + {kw}
                                 </span>

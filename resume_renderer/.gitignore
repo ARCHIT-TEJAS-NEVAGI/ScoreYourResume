@@ -20,5 +20,5 @@ env/
 *.log
 .DS_Store
 
-# Claude Code (machine-local permissions)
+# Local editor config
 .claude/settings.local.json

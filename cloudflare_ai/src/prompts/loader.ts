@@ -96,7 +96,29 @@ export function buildOptimizerPrompt(input: OptimizerRequest): string {
     jobDescription: { text: input.jobDescription.text, data: input.jobDescription.data },
     atsKeywords: input.atsKeywords,
   };
-  return composePrompt(OPTIMIZER, vars, payload);
+
+  const jdData = (input.jobDescription.data || {}) as Record<string, unknown>;
+  const targetCompany = typeof jdData.targetCompany === 'string' ? jdData.targetCompany.trim() : '';
+  const targetRole = typeof jdData.targetRole === 'string' ? jdData.targetRole.trim() : '';
+  const companyProfile = (jdData.companyProfile || null) as Record<string, unknown> | null;
+  const companySummary = companyProfile && typeof companyProfile.summary === 'string'
+    ? companyProfile.summary.trim()
+    : '';
+
+  let prompt = composePrompt(OPTIMIZER, vars, payload);
+  if (targetCompany || targetRole || companySummary) {
+    const contextLines = [
+      '## Target Company & Role Tailoring Context',
+      targetCompany ? `- Target Company: ${targetCompany}` : '',
+      targetRole ? `- Target Role: ${targetRole}` : '',
+      companySummary ? `- Verified Public Company Background: ${companySummary}` : '',
+      '- Tailor the professional summary, bullet ordering, emphasis, and phrasing specifically for this company domain and target role alongside the job description.',
+      '- STRICT RULE: Only highlight real skills, experiences, metrics, and projects present in the original resume. Never invent facts to match the company.',
+    ].filter(Boolean);
+    prompt += `\n\n---\n\n${contextLines.join('\n')}`;
+  }
+
+  return prompt;
 }
 
 /** POST /ai/verify user prompt. */

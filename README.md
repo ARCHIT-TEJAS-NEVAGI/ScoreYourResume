@@ -1,6 +1,8 @@
-# Score Your Resume — AI ATS Resume Builder
+# Score Your Resume — ATS Resume Studio
 
-An end-to-end ATS resume optimization platform built from independent microservices, Cloudflare Workers AI prompts, MongoDB Atlas (with GridFS storage), n8n orchestration, and a React studio UI.
+> **Engineering Major Project** — Designed & engineered by **Archit Nevagi**.
+
+An end-to-end ATS resume optimization and typesetting platform built from independent microservices, Cloudflare Workers AI prompts, MongoDB Atlas (with GridFS storage), company-aware tailoring, optional n8n orchestration, and a React editorial studio UI.
 
 ## Architecture
 

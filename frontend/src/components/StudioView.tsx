@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import {
   Briefcase,
+  Building2,
   Check,
   CheckCircle2,
   FileText,
@@ -53,10 +54,11 @@ const TEMPLATES: Array<{ key: TemplateKey; title: string; subtitle: string }> = 
 
 const PIPELINE_STEPS = [
   { key: 'parsing', label: 'Parse' },
+  { key: 'researching', label: 'Company' },
   { key: 'keywords', label: 'Keywords' },
-  { key: 'optimizing', label: 'Optimize' },
+  { key: 'optimizing', label: 'Tailor' },
   { key: 'verifying', label: 'Verify' },
-  { key: 'rendering', label: 'Render PDF' },
+  { key: 'rendering', label: 'PDF' },
   { key: 'saving', label: 'Save' },
 ];
 
@@ -147,28 +149,43 @@ export function StudioView({
 
   return (
     <div className="space-y-8">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-rule pb-5">
+        <div>
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-terracotta">
+            Optimization Desk
+          </p>
+          <h1 className="font-serif text-4xl text-ink leading-tight mt-0.5">
+            Tailor a resume for your <span className="italic">target</span> company.
+          </h1>
+        </div>
+        <p className="text-xs text-ink-muted max-w-xs leading-relaxed">
+          We inspect the company domain alongside your job description and role,
+          then verify every rewritten line against your original resume.
+        </p>
+      </div>
+
       <form
         onSubmit={handleSubmit}
-        className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 md:p-8 space-y-8"
+        className="paper-card rounded-2xl p-6 md:p-8 space-y-8"
       >
         {/* Step 1: Resume Source */}
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <span className="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center">
-                1
+            <h2 className="text-base font-bold text-ink flex items-center gap-2.5">
+              <span className="w-7 h-7 rounded-md bg-ink text-cream font-mono text-xs font-bold flex items-center justify-center">
+                01
               </span>
-              Your Resume
+              Your Source Resume
             </h2>
             {resumes.length > 0 && (
-              <div className="inline-flex rounded-lg bg-slate-100 p-1 text-xs font-medium">
+              <div className="inline-flex rounded-lg bg-paper border border-rule p-1 text-xs font-semibold">
                 <button
                   type="button"
                   onClick={() => setResumeSourceMode('upload')}
                   className={`px-3 py-1.5 rounded-md transition ${
                     resumeSourceMode === 'upload'
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600'
+                      ? 'bg-cream text-ink shadow-sm border border-rule/80'
+                      : 'text-ink-muted hover:text-ink'
                   }`}
                 >
                   Upload New
@@ -183,8 +200,8 @@ export function StudioView({
                   }}
                   className={`px-3 py-1.5 rounded-md transition ${
                     resumeSourceMode === 'existing'
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600'
+                      ? 'bg-cream text-ink shadow-sm border border-rule/80'
+                      : 'text-ink-muted hover:text-ink'
                   }`}
                 >
                   Saved Library ({resumes.length})
@@ -194,13 +211,13 @@ export function StudioView({
           </div>
 
           {resumeSourceMode === 'upload' ? (
-            <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 hover:border-indigo-400 rounded-xl p-6 cursor-pointer bg-slate-50/70 transition">
-              <UploadCloud className="w-8 h-8 text-indigo-600 mb-2" />
-              <span className="text-sm font-medium text-slate-800">
+            <label className="flex flex-col items-center justify-center border-2 border-dashed border-rule hover:border-terracotta rounded-xl p-7 cursor-pointer bg-paper/60 hover:bg-terracotta-soft/40 transition">
+              <UploadCloud className="w-8 h-8 text-terracotta mb-2" />
+              <span className="text-sm font-semibold text-ink">
                 {resumeFile ? resumeFile.name : 'Click to choose a resume file'}
               </span>
-              <span className="text-xs text-slate-500 mt-1">
-                Supports PDF, DOCX, DOC, TXT, PNG, JPG, JPEG (max 10 MB)
+              <span className="text-xs text-ink-muted mt-1">
+                PDF, DOCX, DOC, TXT, PNG, JPG, JPEG (max 10 MB)
               </span>
               <input
                 type="file"
@@ -213,7 +230,7 @@ export function StudioView({
             <select
               value={selectedResumeId}
               onChange={(e) => setSelectedResumeId(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full rounded-lg border border-rule px-3.5 py-2.5 text-sm bg-paper/50 text-ink focus:outline-none focus:bg-cream focus:border-ink transition"
             >
               <option value="">Select a saved resume...</option>
               {resumes.map((r) => (
@@ -225,21 +242,23 @@ export function StudioView({
           )}
         </section>
 
-        {/* Step 2: Target Job Description */}
-        <section className="space-y-4 pt-6 border-t border-slate-100">
+        {/* Step 2: Target Job Description & Company */}
+        <section className="space-y-4 pt-6 border-t border-rule">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <span className="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center">
-                2
+            <h2 className="text-base font-bold text-ink flex items-center gap-2.5">
+              <span className="w-7 h-7 rounded-md bg-ink text-cream font-mono text-xs font-bold flex items-center justify-center">
+                02
               </span>
-              Target Role &amp; Job Description
+              Target Company, Role &amp; Job Description
             </h2>
-            <div className="inline-flex rounded-lg bg-slate-100 p-1 text-xs font-medium">
+            <div className="inline-flex rounded-lg bg-paper border border-rule p-1 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => setJdMode('text')}
                 className={`px-3 py-1.5 rounded-md transition ${
-                  jdMode === 'text' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                  jdMode === 'text'
+                    ? 'bg-cream text-ink shadow-sm border border-rule/80'
+                    : 'text-ink-muted hover:text-ink'
                 }`}
               >
                 Paste Text
@@ -248,7 +267,9 @@ export function StudioView({
                 type="button"
                 onClick={() => setJdMode('file')}
                 className={`px-3 py-1.5 rounded-md transition ${
-                  jdMode === 'file' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                  jdMode === 'file'
+                    ? 'bg-cream text-ink shadow-sm border border-rule/80'
+                    : 'text-ink-muted hover:text-ink'
                 }`}
               >
                 Upload File
@@ -258,37 +279,43 @@ export function StudioView({
 
           <div className="grid md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600 mb-1">
-                Company Name
+              <label className="block text-[11px] font-mono uppercase tracking-[0.1em] text-ink-muted mb-1">
+                Target Company Name
               </label>
               <div className="relative">
-                <Briefcase className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                <Building2 className="w-4 h-4 text-terracotta absolute left-3 top-3" />
                 <input
                   type="text"
                   required
                   value={companyName}
                   onChange={(e) => setCompanyName(e.target.value)}
-                  placeholder="e.g. Acme Corp"
-                  className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  placeholder="e.g. Stripe, Microsoft, Razorpay"
+                  className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-rule bg-paper/50 text-sm text-ink focus:outline-none focus:bg-cream focus:border-ink transition"
                 />
               </div>
+              <p className="text-[11px] text-ink-muted mt-1">
+                Public company context is fetched automatically to sharpen role fit.
+              </p>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600 mb-1">
-                Job Title
+              <label className="block text-[11px] font-mono uppercase tracking-[0.1em] text-ink-muted mb-1">
+                Target Job Role
               </label>
               <div className="relative">
-                <FileText className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                <Briefcase className="w-4 h-4 text-ink-faint absolute left-3 top-3" />
                 <input
                   type="text"
                   required
                   value={jobTitle}
                   onChange={(e) => setJobTitle(e.target.value)}
                   placeholder="e.g. Senior Full Stack Engineer"
-                  className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-rule bg-paper/50 text-sm text-ink focus:outline-none focus:bg-cream focus:border-ink transition"
                 />
               </div>
+              <p className="text-[11px] text-ink-muted mt-1">
+                Combined with the JD below to prioritize relevant experience.
+              </p>
             </div>
           </div>
 
@@ -298,15 +325,15 @@ export function StudioView({
               value={jdText}
               onChange={(e) => setJdText(e.target.value)}
               placeholder="Paste the full job description here (requirements, responsibilities, skills)..."
-              className="w-full rounded-xl border border-slate-300 p-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full rounded-xl border border-rule bg-paper/50 p-3.5 text-sm text-ink focus:outline-none focus:bg-cream focus:border-ink transition"
             />
           ) : (
-            <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 hover:border-indigo-400 rounded-xl p-6 cursor-pointer bg-slate-50/70 transition">
-              <FileUp className="w-7 h-7 text-indigo-600 mb-2" />
-              <span className="text-sm font-medium text-slate-800">
+            <label className="flex flex-col items-center justify-center border-2 border-dashed border-rule hover:border-terracotta rounded-xl p-6 cursor-pointer bg-paper/60 hover:bg-terracotta-soft/40 transition">
+              <FileUp className="w-7 h-7 text-terracotta mb-2" />
+              <span className="text-sm font-semibold text-ink">
                 {jdFile ? jdFile.name : 'Click to choose a job description file'}
               </span>
-              <span className="text-xs text-slate-500 mt-1">PDF, DOCX, DOC, TXT (max 5 MB)</span>
+              <span className="text-xs text-ink-muted mt-1">PDF, DOCX, DOC, TXT (max 5 MB)</span>
               <input
                 type="file"
                 accept=".pdf,.docx,.doc,.txt"
@@ -318,22 +345,24 @@ export function StudioView({
         </section>
 
         {/* Step 3: Template & Density */}
-        <section className="space-y-4 pt-6 border-t border-slate-100">
+        <section className="space-y-4 pt-6 border-t border-rule">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <span className="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center">
-                3
+            <h2 className="text-base font-bold text-ink flex items-center gap-2.5">
+              <span className="w-7 h-7 rounded-md bg-ink text-cream font-mono text-xs font-bold flex items-center justify-center">
+                03
               </span>
               ATS-Safe Template &amp; Page Density
             </h2>
-            <div className="inline-flex rounded-lg bg-slate-100 p-1 text-xs font-medium">
+            <div className="inline-flex rounded-lg bg-paper border border-rule p-1 text-xs font-semibold">
               {(['compact', 'standard', 'comfortable'] as DensityKey[]).map((d) => (
                 <button
                   key={d}
                   type="button"
                   onClick={() => setDensity(d)}
                   className={`px-3 py-1 rounded-md capitalize transition ${
-                    density === d ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                    density === d
+                      ? 'bg-cream text-ink shadow-sm border border-rule/80'
+                      : 'text-ink-muted hover:text-ink'
                   }`}
                 >
                   {d}
@@ -352,15 +381,21 @@ export function StudioView({
                   onClick={() => setTemplate(t.key)}
                   className={`text-left rounded-xl border p-3.5 transition ${
                     selected
-                      ? 'border-indigo-600 bg-indigo-50/60 ring-2 ring-indigo-600/20'
-                      : 'border-slate-200 hover:border-slate-300 bg-white'
+                      ? 'border-ink bg-ink text-cream shadow-paper'
+                      : 'border-rule hover:border-ink-muted bg-cream text-ink'
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-sm text-slate-900">{t.title}</span>
-                    {selected && <Check className="w-4 h-4 text-indigo-600" />}
+                    <span className="font-bold text-sm">{t.title}</span>
+                    {selected && <Check className="w-4 h-4 text-terracotta-border" />}
                   </div>
-                  <p className="text-[11px] text-slate-600 mt-1.5 leading-relaxed">{t.subtitle}</p>
+                  <p
+                    className={`text-[11px] mt-1.5 leading-relaxed ${
+                      selected ? 'text-cream/75' : 'text-ink-muted'
+                    }`}
+                  >
+                    {t.subtitle}
+                  </p>
                 </button>
               );
             })}
@@ -368,17 +403,17 @@ export function StudioView({
         </section>
 
         {running && (
-          <div className="rounded-xl bg-indigo-50/70 border border-indigo-200 p-4 space-y-3">
+          <div className="rounded-xl bg-paper border border-rule p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-xs font-semibold text-indigo-800">
-                <Loader2 className="w-4 h-4 animate-spin" />
+              <span className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
+                <Loader2 className="w-4 h-4 animate-spin text-terracotta" />
                 {stageMessage}
               </span>
-              <span className="text-[11px] text-indigo-600 font-medium">
-                Live Pipeline Stream
+              <span className="text-[11px] font-mono uppercase tracking-[0.1em] text-terracotta">
+                Live Pipeline
               </span>
             </div>
-            <div className="grid grid-cols-6 gap-2">
+            <div className="grid grid-cols-7 gap-2">
               {PIPELINE_STEPS.map((step, idx) => {
                 const done = idx < activeIdx;
                 const active = idx === activeIdx;
@@ -387,15 +422,17 @@ export function StudioView({
                     <div
                       className={`h-1.5 rounded-full transition ${
                         done
-                          ? 'bg-emerald-500'
+                          ? 'bg-forest'
                           : active
-                            ? 'bg-indigo-600 animate-pulse'
-                            : 'bg-slate-200'
+                            ? 'bg-terracotta animate-pulse'
+                            : 'bg-rule'
                       }`}
                     />
-                    <div className="flex items-center gap-1 text-[10px] font-medium text-slate-600">
-                      {done && <CheckCircle2 className="w-3 h-3 text-emerald-600" />}
-                      <span className={active ? 'text-indigo-700 font-bold' : ''}>{step.label}</span>
+                    <div className="flex items-center gap-1 text-[10px] font-mono text-ink-muted">
+                      {done && <CheckCircle2 className="w-3 h-3 text-forest shrink-0" />}
+                      <span className={active ? 'text-terracotta font-bold' : ''}>
+                        {step.label}
+                      </span>
                     </div>
                   </div>
                 );
@@ -405,30 +442,31 @@ export function StudioView({
         )}
 
         {error && (
-          <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700">
+          <div className="rounded-xl bg-terracotta-soft border border-terracotta-border px-4 py-3 text-sm text-terracotta-dark">
             {error}
           </div>
         )}
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
-          <p className="text-xs text-slate-500">
-            Every generated bullet is verified against your original resume with 5-factor ATS scoring.
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-rule/70">
+          <p className="text-xs text-ink-muted inline-flex items-center gap-1.5">
+            <FileText className="w-3.5 h-3.5 text-forest shrink-0" />
+            Every tailored bullet is audited against your original resume with 5-factor scoring.
           </p>
 
           <button
             type="submit"
             disabled={running}
-            className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-semibold text-sm shadow-sm transition"
+            className="btn-accent inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl disabled:opacity-60 font-semibold text-sm"
           >
             {running ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                Optimizing Resume...
+                Tailoring Resume...
               </>
             ) : (
               <>
                 <Sparkles className="w-4 h-4" />
-                Optimize &amp; Score Resume
+                Tailor &amp; Score Resume
               </>
             )}
           </button>

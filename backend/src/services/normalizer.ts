@@ -124,7 +124,7 @@ function normalizeEntry(raw: unknown, kind: 'experience' | 'project' | 'educatio
 }
 
 /**
- * Normalizes AI-generated or user-edited resume JSON into the exact
+ * Normalizes structured or user-edited resume JSON into the exact
  * renderer-compatible shape so null lists, string dates, or string entries
  * never trigger 422 validation errors in resume_renderer.
  */

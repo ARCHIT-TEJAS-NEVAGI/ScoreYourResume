@@ -157,7 +157,7 @@ export function InlineEditorPanel({ detail, onUpdated }: InlineEditorPanelProps)
           type="button"
           disabled={saving}
           onClick={handleRerender}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold transition"
+          className="btn-accent inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg disabled:opacity-60 text-xs font-semibold"
         >
           {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
           {saving ? 'Rendering...' : 'Save & Re-Render PDF'}
@@ -270,7 +270,7 @@ export function InlineEditorPanel({ detail, onUpdated }: InlineEditorPanelProps)
                 <button
                   type="button"
                   onClick={() => addBullet(expIdx)}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:text-indigo-700"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-terracotta hover:text-terracotta-dark"
                 >
                   <Plus className="w-3 h-3" /> Add Bullet
                 </button>

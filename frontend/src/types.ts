@@ -123,10 +123,21 @@ export interface CoverLetterData {
   pdfBase64?: string;
 }
 
+export interface CompanyProfile {
+  name: string;
+  title: string;
+  description: string;
+  summary: string;
+  sourceUrl: string | null;
+  researched: boolean;
+  focusKeywords: string[];
+}
+
 export interface GeneratedResumeDetail {
   id: string;
   companyName: string;
   jobTitle: string;
+  companyProfile?: CompanyProfile | null;
   template: TemplateKey;
   density?: DensityKey;
   pageCount?: number;
