@@ -15,6 +15,7 @@ import type {
   ResumeItem,
 } from '../types';
 import { ResultView } from './ResultView';
+import { ScoreTrendCard } from './ScoreTrendCard';
 
 interface HistoryViewProps {
   resumes: ResumeItem[];
@@ -128,6 +129,8 @@ export function HistoryView({
         </section>
       )}
 
+      <ScoreTrendCard generations={generations} />
+
       {error && (
         <div className="rounded-xl bg-terracotta-soft border border-terracotta-border px-4 py-3 text-sm text-terracotta-dark">
           {error}
@@ -219,6 +222,20 @@ export function HistoryView({
                     >
                       <Download className="w-3.5 h-3.5" />
                       PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadArtifact(
+                          item.generatedResumeId!,
+                          'docx',
+                          `${item.companyName || 'resume'}-${item.jobTitle || 'ats'}`,
+                        )
+                      }
+                      className="btn-ink inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      Word
                     </button>
                     <button
                       type="button"

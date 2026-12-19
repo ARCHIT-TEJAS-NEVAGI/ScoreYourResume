@@ -6,6 +6,7 @@ import type { MongoStore } from '../db/mongo.js';
 import { AppError, Errors } from '../errors.js';
 import { createAuthMiddleware, type AuthenticatedRequest } from '../middleware/auth.js';
 import { generateCoverLetterPackage } from '../services/coverLetter.js';
+import { generateResumeDocx } from '../services/docxGenerator.js';
 import { IdempotencyService } from '../services/idempotency.js';
 import {
   applyImprovementsAndGeneratePdf,
@@ -284,7 +285,8 @@ export function createGenerationRouter(config: Config, store: MongoStore): Route
     async (req: AuthenticatedRequest, res, next) => {
       try {
         const id = String(req.params.generatedResumeId || '');
-        const format = req.query.format === 'html' ? 'html' : 'pdf';
+        const rawFormat = String(req.query.format || 'pdf').toLowerCase();
+        const format = rawFormat === 'html' ? 'html' : rawFormat === 'docx' ? 'docx' : 'pdf';
         const doc = await store.generatedResumes.findOne(buildIdFilter(id, req.user!._id!));
         if (!doc) {
           return next(Errors.notFound('GENERATED_RESUME_NOT_FOUND', 'Generated resume not found.'));
@@ -294,6 +296,19 @@ export function createGenerationRouter(config: Config, store: MongoStore): Route
           .replace(/[^a-z0-9_-]+/gi, '_')
           .replace(/^_+|_+$/g, '')
           .slice(0, 60) || 'optimized-resume';
+
+        if (format === 'docx') {
+          const resumeObj = (doc.optimizedResumeJson?.resume || {}) as Record<string, unknown>;
+          const docxBuffer = await generateResumeDocx(resumeObj, doc.template);
+          res.setHeader(
+            'Content-Type',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          );
+          res.setHeader('Content-Disposition', `attachment; filename="${safeName}.docx"`);
+          res.setHeader('Content-Length', String(docxBuffer.length));
+          res.send(docxBuffer);
+          return;
+        }
 
         if (format === 'html') {
           if (!doc.html) {
@@ -557,6 +572,7 @@ export function createGenerationRouter(config: Config, store: MongoStore): Route
             template: gr?.template || null,
             atsScore: gr?.atsScore ?? null,
             pageCount: gr?.pageCount ?? null,
+            missingKeywords: gr?.keywordMatch?.missingKeywords?.slice(0, 8) || [],
             downloadUrl: gr ? `${config.publicBaseUrl}/api/resume/download/${gr.publicId}` : null,
             error: run.error || null,
             createdAt: run.createdAt.toISOString(),

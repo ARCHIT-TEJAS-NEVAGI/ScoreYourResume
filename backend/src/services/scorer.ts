@@ -1,3 +1,9 @@
+import {
+  buildResumePhraseIndex,
+  matchKeywordSemantically,
+  type SemanticMatchResult,
+} from './semanticMatcher.js';
+
 export interface AtsScoreBreakdown {
   keywordScore: number;
   formattingScore: number;
@@ -14,6 +20,13 @@ export interface DeterministicAtsResult {
   pageCount: number;
   matchedKeywords: string[];
   missingKeywords: string[];
+  semanticMatches: SemanticMatchResult[];
+  semanticStats: {
+    exactCount: number;
+    synonymCount: number;
+    semanticCount: number;
+    missingCount: number;
+  };
 }
 
 const DEFAULT_ACTION_VERBS = new Set([
@@ -108,14 +121,28 @@ export function computeDeterministicAtsScore(params: {
   let matchedWeight = 0;
   const matchedKeywords: string[] = [];
   const missingKeywords: string[] = [];
+  const semanticMatches: SemanticMatchResult[] = [];
+  let exactCount = 0;
+  let synonymCount = 0;
+  let semanticCount = 0;
+  let missingCount = 0;
 
-  for (const [lower, meta] of weightedMap.entries()) {
+  const resumeSkills = asStringList(resume.skills);
+  const phraseIndex = buildResumePhraseIndex(fullText, resumeSkills);
+
+  for (const [, meta] of weightedMap.entries()) {
     totalWeight += meta.weight;
-    if (lowerText.includes(lower)) {
-      matchedWeight += meta.weight;
+    const result = matchKeywordSemantically(meta.label, lowerText, phraseIndex);
+    semanticMatches.push(result);
+    if (result.matched) {
+      matchedWeight += meta.weight * result.similarity;
       matchedKeywords.push(meta.label);
+      if (result.matchType === 'exact') exactCount += 1;
+      else if (result.matchType === 'synonym') synonymCount += 1;
+      else semanticCount += 1;
     } else {
       missingKeywords.push(meta.label);
+      missingCount += 1;
     }
   }
 
@@ -203,5 +230,12 @@ export function computeDeterministicAtsScore(params: {
     pageCount,
     matchedKeywords: matchedKeywords.slice(0, 50),
     missingKeywords: missingKeywords.slice(0, 50),
+    semanticMatches: semanticMatches.slice(0, 60),
+    semanticStats: {
+      exactCount,
+      synonymCount,
+      semanticCount,
+      missingCount,
+    },
   };
 }

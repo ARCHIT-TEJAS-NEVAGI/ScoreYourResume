@@ -5,6 +5,7 @@ import { createApp } from '../src/app.js';
 import type { Config } from '../src/config.js';
 import type { MongoStore } from '../src/db/mongo.js';
 import { normalizeResumeForRenderer } from '../src/services/normalizer.js';
+import { computeDeterministicAtsScore } from '../src/services/scorer.js';
 import { generatePublicId } from '../src/utils/ids.js';
 import { hashPassword, verifyPassword } from '../src/utils/password.js';
 
@@ -331,12 +332,28 @@ describe('backend HTTP API', () => {
       expect(dlHtml.status).toBe(200);
       expect(dlHtml.text).toContain('Archit Nevagi');
 
+      const dlDocx = await request(app)
+        .get(`/api/resume/download/${gen.body.generatedResumeId}?format=docx`)
+        .set('Authorization', `Bearer ${token}`)
+        .buffer(true)
+        .parse((res, cb) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk) => chunks.push(chunk));
+          res.on('end', () => cb(null, Buffer.concat(chunks)));
+        });
+      expect(dlDocx.status).toBe(200);
+      expect(dlDocx.headers['content-type']).toContain(
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      );
+      expect((dlDocx.body as Buffer).subarray(0, 2).toString('ascii')).toBe('PK');
+
       const detail = await request(app)
         .get(`/api/generated-resume/${gen.body.generatedResumeId}`)
         .set('Authorization', `Bearer ${token}`);
       expect(detail.status).toBe(200);
       expect(detail.body.generatedResume.improvementPlan.highLevelKeywordsBySection).toHaveLength(4);
       expect(detail.body.generatedResume.improvementPlan.suggestions.length).toBeGreaterThan(0);
+      expect(detail.body.generatedResume.semanticStats).toBeDefined();
 
       const improved = await request(app)
         .post(`/api/generated-resume/${gen.body.generatedResumeId}/improve`)
@@ -549,6 +566,62 @@ describe('backend HTTP API', () => {
       releaseFirstParse();
       vi.unstubAllGlobals();
     }
+  });
+
+  it('matches keywords semantically (exact, synonym cluster, and n-gram similarity)', () => {
+    const scored = computeDeterministicAtsScore({
+      resume: {
+        contact: { name: 'Archit Nevagi', email: 'archit@example.com' },
+        summary: 'Backend engineer experienced in Postgres databases, containerized services, and RESTful APIs.',
+        skills: ['Python', 'Postgres', 'Docker', 'RESTful APIs'],
+        experience: [
+          {
+            title: 'Software Engineer',
+            company: 'Acme',
+            start: '2023-01',
+            current: true,
+            bullets: [
+              'Engineered containerized microservices using Python and Postgres.',
+              'Automated deployment pipelines with GitHub Actions.',
+            ],
+          },
+        ],
+        education: [{ institution: 'VIT', degree: 'B.Tech' }],
+      },
+      atsKeywords: {
+        requiredSkills: ['Python', 'PostgreSQL', 'CI/CD'],
+        preferredSkills: ['containerization', 'Kubernetes'],
+      },
+    });
+
+    const byKw = new Map(scored.semanticMatches.map((m) => [m.keyword, m]));
+    expect(byKw.get('Python')?.matchType).toBe('exact');
+    expect(byKw.get('PostgreSQL')?.matchType).toBe('synonym');
+    expect(byKw.get('CI/CD')?.matchType).toBe('synonym');
+    expect(byKw.get('containerization')?.matchType).toBe('synonym');
+    expect(byKw.get('Kubernetes')?.matchType).toBe('missing');
+    expect(scored.semanticStats.exactCount).toBe(1);
+    expect(scored.semanticStats.synonymCount).toBe(3);
+    expect(scored.semanticStats.missingCount).toBe(1);
+  });
+
+  it('blocks private/local URLs on /api/job-description/import-url (SSRF protection)', async () => {
+    const { store } = makeFakeStore();
+    const app = createApp(makeTestConfig(), store);
+    const demo = await request(app).post('/api/auth/demo');
+    const token = demo.body.accessToken as string;
+
+    const r1 = await request(app)
+      .post('/api/job-description/import-url')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ url: 'http://localhost:8080/health' });
+    expect(r1.status).toBe(400);
+
+    const r2 = await request(app)
+      .post('/api/job-description/import-url')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ url: 'http://127.0.0.1/admin' });
+    expect(r2.status).toBe(400);
   });
 
   it('formats downstream 422 Pydantic errors into clear human-readable messages', async () => {

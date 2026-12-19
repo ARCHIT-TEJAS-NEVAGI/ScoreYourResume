@@ -134,6 +134,31 @@ export interface CompanyProfile {
   focusKeywords: string[];
 }
 
+export interface SemanticMatchEntry {
+  keyword: string;
+  matched: boolean;
+  matchType: 'exact' | 'synonym' | 'semantic' | 'missing';
+  matchedVia: string | null;
+  similarity: number;
+}
+
+export interface SemanticStats {
+  exactCount: number;
+  synonymCount: number;
+  semanticCount: number;
+  missingCount: number;
+}
+
+export interface ScrapedJobPosting {
+  url: string;
+  source: 'greenhouse-api' | 'lever-api' | 'ashby-api' | 'json-ld' | 'html-content';
+  companyName: string;
+  jobTitle: string;
+  location: string;
+  descriptionText: string;
+  charCount: number;
+}
+
 export interface GeneratedResumeDetail {
   id: string;
   companyName: string;
@@ -158,6 +183,8 @@ export interface GeneratedResumeDetail {
     missingKeywords: string[];
   } | null;
   keywordDetails: KeywordMatchEntry[];
+  semanticMatches?: SemanticMatchEntry[];
+  semanticStats?: SemanticStats;
   optimizedResumeJson: {
     resume: Record<string, unknown>;
     atsAnalysis: {
@@ -191,6 +218,7 @@ export interface GenerationHistoryItem {
   template: TemplateKey | null;
   atsScore: number | null;
   pageCount?: number | null;
+  missingKeywords?: string[];
   downloadUrl: string | null;
   error: { code?: string; message?: string; details?: unknown[] } | null;
   createdAt: string;

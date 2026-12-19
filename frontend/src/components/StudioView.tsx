@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   FileText,
   FileUp,
+  Globe,
   Loader2,
   Sparkles,
   UploadCloud,
@@ -14,6 +15,7 @@ import {
   ApiClientError,
   generateOptimizedResumeStream,
   getGeneratedResumeDetail,
+  importJobDescriptionFromUrl,
 } from '../api';
 import type { DensityKey, GeneratedResumeDetail, ResumeItem, TemplateKey } from '../types';
 import { ResultView } from './ResultView';
@@ -77,9 +79,12 @@ export function StudioView({
   const [selectedResumeId, setSelectedResumeId] = useState(preselectedResumeId || '');
   const [resumeFile, setResumeFile] = useState<File | null>(null);
 
-  const [jdMode, setJdMode] = useState<'text' | 'file'>('text');
+  const [jdMode, setJdMode] = useState<'text' | 'file' | 'url'>('text');
   const [jdText, setJdText] = useState('');
   const [jdFile, setJdFile] = useState<File | null>(null);
+  const [jdUrl, setJdUrl] = useState('');
+  const [importingUrl, setImportingUrl] = useState(false);
+  const [importedMeta, setImportedMeta] = useState<{ source: string; charCount: number; location?: string } | null>(null);
 
   const [companyName, setCompanyName] = useState('');
   const [jobTitle, setJobTitle] = useState('');
@@ -104,8 +109,12 @@ export function StudioView({
       setError('Please choose an existing resume from your library.');
       return;
     }
-    if (jdMode === 'text' && jdText.trim().length < 20) {
-      setError('Job description text must be at least 20 characters.');
+    if ((jdMode === 'text' || jdMode === 'url') && jdText.trim().length < 20) {
+      setError(
+        jdMode === 'url'
+          ? 'Please click "Fetch Job Details" first to import the job description, or switch to Paste Text.'
+          : 'Job description text must be at least 20 characters.',
+      );
       return;
     }
     if (jdMode === 'file' && !jdFile) {
@@ -122,7 +131,7 @@ export function StudioView({
         {
           resumeId: resumeSourceMode === 'existing' ? selectedResumeId : undefined,
           resumeFile: resumeSourceMode === 'upload' ? resumeFile || undefined : undefined,
-          jobDescriptionText: jdMode === 'text' ? jdText.trim() : undefined,
+          jobDescriptionText: jdMode === 'text' || jdMode === 'url' ? jdText.trim() : undefined,
           jobDescriptionFile: jdMode === 'file' ? jdFile || undefined : undefined,
           companyName: companyName.trim(),
           jobTitle: jobTitle.trim(),
@@ -146,6 +155,36 @@ export function StudioView({
       );
     } finally {
       setRunning(false);
+    }
+  }
+
+  async function handleImportUrl() {
+    const cleanUrl = jdUrl.trim();
+    if (!cleanUrl) {
+      setError('Please paste a job posting link first.');
+      return;
+    }
+    setError(null);
+    setImportedMeta(null);
+    setImportingUrl(true);
+    try {
+      const posting = await importJobDescriptionFromUrl(cleanUrl);
+      if (posting.companyName) setCompanyName(posting.companyName);
+      if (posting.jobTitle) setJobTitle(posting.jobTitle);
+      setJdText(posting.descriptionText);
+      setImportedMeta({
+        source: posting.source,
+        charCount: posting.charCount,
+        location: posting.location,
+      });
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Could not import job posting from that link. Try pasting the text manually.',
+      );
+    } finally {
+      setImportingUrl(false);
     }
   }
 
@@ -278,8 +317,69 @@ export function StudioView({
               >
                 Upload File
               </button>
+              <button
+                type="button"
+                onClick={() => setJdMode('url')}
+                className={`px-3 py-1.5 rounded-md inline-flex items-center gap-1 transition ${
+                  jdMode === 'url'
+                    ? 'bg-cream text-ink shadow-sm border border-rule/80'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                <Globe className="w-3.5 h-3.5 text-terracotta" />
+                Import Link
+              </button>
             </div>
           </div>
+
+          {jdMode === 'url' && (
+            <div className="rounded-xl border border-rule bg-paper/70 p-4 space-y-3">
+              <label className="block text-[11px] font-mono uppercase tracking-[0.1em] text-ink-muted">
+                Job Posting URL (Greenhouse, Lever, Ashby, or any public career page)
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <div className="relative flex-1">
+                  <Globe className="w-4 h-4 text-terracotta absolute left-3 top-3" />
+                  <input
+                    type="url"
+                    value={jdUrl}
+                    onChange={(e) => setJdUrl(e.target.value)}
+                    placeholder="https://jobs.lever.co/company/role-id"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-rule bg-cream text-sm text-ink focus:outline-none focus:border-ink transition"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={importingUrl}
+                  onClick={handleImportUrl}
+                  className="btn-ink inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-xs sm:text-sm font-semibold disabled:opacity-60 shrink-0"
+                >
+                  {importingUrl ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Fetching...
+                    </>
+                  ) : (
+                    <>
+                      <Globe className="w-4 h-4" />
+                      Fetch Job Details
+                    </>
+                  )}
+                </button>
+              </div>
+              {importedMeta && (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-forest bg-forest-soft border border-forest-border rounded-lg px-3 py-2">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Imported {importedMeta.charCount.toLocaleString()} characters
+                    {importedMeta.location ? ` · ${importedMeta.location}` : ''} via{' '}
+                    <strong className="font-mono text-[11px]">{importedMeta.source}</strong>. Review
+                    and edit the auto-filled fields below if needed.
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="grid md:grid-cols-2 gap-4">
             <div>
@@ -323,12 +423,16 @@ export function StudioView({
             </div>
           </div>
 
-          {jdMode === 'text' ? (
+          {jdMode === 'text' || jdMode === 'url' ? (
             <textarea
               rows={6}
               value={jdText}
               onChange={(e) => setJdText(e.target.value)}
-              placeholder="Paste the full job description here (requirements, responsibilities, skills)..."
+              placeholder={
+                jdMode === 'url'
+                  ? 'Fetched job description text will appear here so you can review or tweak it before generating...'
+                  : 'Paste the full job description here (requirements, responsibilities, skills)...'
+              }
               className="w-full rounded-xl border border-rule bg-paper/50 p-3.5 text-sm text-ink focus:outline-none focus:bg-cream focus:border-ink transition"
             />
           ) : (

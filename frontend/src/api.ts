@@ -6,6 +6,7 @@ import type {
   GenerationHistoryItem,
   GenerationSummaryResponse,
   ResumeItem,
+  ScrapedJobPosting,
   TemplateKey,
   User,
 } from './types';
@@ -368,9 +369,21 @@ export async function deleteGeneratedResume(generatedResumeId: string): Promise<
   });
 }
 
+export async function importJobDescriptionFromUrl(url: string): Promise<ScrapedJobPosting> {
+  const data = await apiFetch<{ success: true; jobPosting: ScrapedJobPosting }>(
+    '/api/job-description/import-url',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    },
+  );
+  return data.jobPosting;
+}
+
 export async function downloadArtifact(
   generatedResumeId: string,
-  format: 'pdf' | 'html',
+  format: 'pdf' | 'html' | 'docx',
   filenameHint = 'optimized-resume',
 ): Promise<void> {
   const headers = new Headers();

@@ -47,7 +47,7 @@ type SectionKey = 'summary' | 'skills' | 'experience' | 'projects';
 export function ResultView({ detail, onUpdated }: ResultViewProps) {
   const [tab, setTab] = useState<'improve' | 'preview' | 'analysis' | 'cover' | 'json'>('improve');
   const [showEditor, setShowEditor] = useState(true);
-  const [downloading, setDownloading] = useState<'pdf' | 'html' | null>(null);
+  const [downloading, setDownloading] = useState<'pdf' | 'html' | 'docx' | null>(null);
   const [compacting, setCompacting] = useState(false);
   const [dlError, setDlError] = useState<string | null>(null);
 
@@ -105,7 +105,7 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
   const breakdown = detail.scoreBreakdown;
   const diff = detail.resumeDiff;
 
-  async function handleDownload(format: 'pdf' | 'html') {
+  async function handleDownload(format: 'pdf' | 'html' | 'docx') {
     setDlError(null);
     setDownloading(format);
     try {
@@ -290,6 +290,15 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
                 : detail.parentGeneratedResumeId
                   ? 'Download Ready-Made PDF'
                   : 'Download PDF'}
+            </button>
+            <button
+              type="button"
+              disabled={downloading !== null}
+              onClick={() => handleDownload('docx')}
+              className="btn-ink inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg disabled:opacity-60 text-sm font-semibold"
+            >
+              <FileText className="w-4 h-4" />
+              {downloading === 'docx' ? 'Exporting...' : 'Word (.docx)'}
             </button>
             <button
               type="button"
@@ -692,6 +701,55 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+
+            {/* Semantic Keyword Matching Summary */}
+            {detail.semanticStats && (
+              <div className="rounded-xl border border-rule bg-paper/60 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-ink">Semantic Keyword Matching</h3>
+                    <p className="text-xs text-ink-muted">
+                      Combines exact phrases, engineering synonym clusters, and character 3-gram cosine similarity.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2 text-[11px] font-mono">
+                    <span className="px-2.5 py-1 rounded-full bg-forest-soft text-forest border border-forest-border">
+                      Exact: {detail.semanticStats.exactCount}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-linen text-ink border border-rule">
+                      Synonym: {detail.semanticStats.synonymCount}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-terracotta-soft text-terracotta border border-terracotta-border">
+                      Semantic: {detail.semanticStats.semanticCount}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-ochre-soft text-ochre border border-ochre-border">
+                      Missing: {detail.semanticStats.missingCount}
+                    </span>
+                  </div>
+                </div>
+                {detail.semanticMatches &&
+                  detail.semanticMatches.some((m) => m.matchType === 'synonym' || m.matchType === 'semantic') && (
+                    <div className="flex flex-wrap gap-1.5 pt-2 border-t border-rule/70">
+                      {detail.semanticMatches
+                        .filter((m) => m.matchType === 'synonym' || m.matchType === 'semantic')
+                        .map((m) => (
+                          <span
+                            key={m.keyword}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-cream border border-rule text-ink-soft"
+                            title={`Matched via "${m.matchedVia}" (${Math.round(m.similarity * 100)}% similarity)`}
+                          >
+                            <strong className="text-ink">{m.keyword}</strong>
+                            <span className="text-terracotta">≈</span>
+                            <span className="font-mono text-[10px]">{m.matchedVia}</span>
+                            <span className="text-ink-faint font-mono text-[10px]">
+                              {Math.round(m.similarity * 100)}%
+                            </span>
+                          </span>
+                        ))}
+                    </div>
+                  )}
               </div>
             )}
 

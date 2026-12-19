@@ -6,6 +6,7 @@ import type { MongoStore } from '../db/mongo.js';
 import { Errors } from '../errors.js';
 import { createAuthMiddleware, type AuthenticatedRequest } from '../middleware/auth.js';
 import { callParserJobDescription } from '../services/clients.js';
+import { ScrapeError, scrapeJobPostingFromUrl } from '../services/jdScraper.js';
 import type { JobDescriptionDoc } from '../types.js';
 import { generatePublicId } from '../utils/ids.js';
 
@@ -121,6 +122,34 @@ export function createJobDescriptionsRouter(config: Config, store: MongoStore): 
       }
     },
   );
+
+  // POST /api/job-description/import-url — scrapes job posting metadata & clean text from a public URL
+  router.post('/import-url', requireAuth, async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+      if (!rawUrl) {
+        return next(Errors.invalidRequest('Field "url" is required.'));
+      }
+      if (rawUrl.length > 2048) {
+        return next(Errors.invalidRequest('URL is too long.'));
+      }
+
+      const scraped = await scrapeJobPostingFromUrl(rawUrl);
+      res.json({
+        success: true,
+        jobPosting: scraped,
+      });
+    } catch (err) {
+      if (err instanceof ScrapeError) {
+        const statusErr =
+          err.status === 400
+            ? Errors.invalidRequest(err.message)
+            : Errors.validationFailed(err.code, err.message);
+        return next(statusErr);
+      }
+      next(err);
+    }
+  });
 
   return router;
 }

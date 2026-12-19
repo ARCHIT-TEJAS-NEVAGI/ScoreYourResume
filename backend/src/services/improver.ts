@@ -103,6 +103,8 @@ export function formatGeneratedResumeDetail(
     improvementPlan,
     keywordMatch: doc.keywordMatch || null,
     keywordDetails: doc.keywordDetails || [],
+    semanticMatches: deterministic.semanticMatches,
+    semanticStats: deterministic.semanticStats,
     optimizedResumeJson: doc.optimizedResumeJson,
     html: doc.html || '',
     verificationReport: doc.verificationReport || null,
