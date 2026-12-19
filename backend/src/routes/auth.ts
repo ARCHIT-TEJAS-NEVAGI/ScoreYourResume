@@ -199,6 +199,15 @@ export function createAuthRouter(config: Config, store: MongoStore): Router {
     }
   });
 
+  // Public auth capabilities for the frontend (never exposes secrets)
+  router.get('/config', (_req, res) => {
+    res.json({
+      success: true,
+      googleClientId: config.googleClientId || null,
+      demoAuthEnabled: config.enableDemoAuth,
+    });
+  });
+
   router.post('/google', async (req, res, next) => {
     try {
       if (!config.googleClientId) {
@@ -223,7 +232,12 @@ export function createAuthRouter(config: Config, store: MongoStore): Router {
       }
 
       const claims = (await verifyRes.json()) as Record<string, string>;
-      if (claims.aud !== config.googleClientId || !claims.email || !claims.sub) {
+      if (
+        claims.aud !== config.googleClientId ||
+        !claims.email ||
+        !claims.sub ||
+        claims.email_verified === 'false'
+      ) {
         return next(Errors.unauthorized('Google token audience or claims mismatch.'));
       }
 
@@ -255,6 +269,7 @@ export function createAuthRouter(config: Config, store: MongoStore): Router {
         const insert = await store.users.insertOne(newUser);
         user = { ...newUser, _id: insert.insertedId };
       } else {
+        const nextPicture = claims.picture || user.profilePicture || '';
         await store.users.updateOne(
           { _id: user._id },
           {
@@ -262,10 +277,11 @@ export function createAuthRouter(config: Config, store: MongoStore): Router {
               googleId: claims.sub,
               lastLogin: now,
               updatedAt: now,
-              profilePicture: claims.picture || user.profilePicture || '',
+              profilePicture: nextPicture,
             },
           },
         );
+        user = { ...user, googleId: claims.sub, profilePicture: nextPicture, lastLogin: now, updatedAt: now };
       }
 
       const tokens = issueTokens(user, config);

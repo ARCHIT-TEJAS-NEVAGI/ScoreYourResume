@@ -3,6 +3,7 @@ import { ArrowLeft, Lock, Mail, Sparkles, User as UserIcon } from 'lucide-react'
 import { ApiClientError, login, loginDemo, register } from '../api';
 import type { User } from '../types';
 import { BrandMark } from './BrandMark';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface AuthViewProps {
   initialMode?: 'login' | 'register';
@@ -220,15 +221,22 @@ export function AuthView({
             </div>
           </div>
 
-          <button
-            type="button"
-            disabled={loading}
-            onClick={handleDemoLogin}
-            className="w-full py-2.5 rounded-lg border border-rule hover:border-ink-muted bg-paper/60 hover:bg-linen/70 text-ink font-semibold text-sm flex items-center justify-center gap-2 transition"
-          >
-            <Sparkles className="w-4 h-4 text-terracotta" />
-            Continue with Demo Account
-          </button>
+          <div className="space-y-2.5">
+            <GoogleSignInButton
+              mode={mode}
+              onAuthenticated={onAuthenticated}
+              onError={(msg) => setError(msg)}
+            />
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleDemoLogin}
+              className="w-full py-2.5 rounded-lg border border-rule hover:border-ink-muted bg-paper/60 hover:bg-linen/70 text-ink font-semibold text-sm flex items-center justify-center gap-2 transition"
+            >
+              <Sparkles className="w-4 h-4 text-terracotta" />
+              Continue with Demo Account
+            </button>
+          </div>
         </div>
       </div>
 

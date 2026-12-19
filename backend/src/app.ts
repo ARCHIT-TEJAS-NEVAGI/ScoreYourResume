@@ -23,6 +23,7 @@ export function createApp(config: Config, store: MongoStore) {
     cors({
       origin: config.corsOrigins.length > 0 ? config.corsOrigins : true,
       credentials: true,
+      exposedHeaders: ['X-Original-File-Name', 'X-Original-File-Type', 'X-PDF-Page-Count'],
     }),
   );
   app.use(cookieParser());

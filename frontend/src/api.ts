@@ -381,6 +381,72 @@ export async function importJobDescriptionFromUrl(url: string): Promise<ScrapedJ
   return data.jobPosting;
 }
 
+export async function getAuthConfig(): Promise<{ googleClientId: string | null; demoAuthEnabled: boolean }> {
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/config`, { credentials: 'include' });
+    if (!res.ok) return { googleClientId: null, demoAuthEnabled: true };
+    const data = (await res.json()) as { googleClientId?: string | null; demoAuthEnabled?: boolean };
+    return {
+      googleClientId: data.googleClientId || null,
+      demoAuthEnabled: data.demoAuthEnabled !== false,
+    };
+  } catch {
+    return { googleClientId: null, demoAuthEnabled: true };
+  }
+}
+
+export async function loginWithGoogle(idToken: string): Promise<User> {
+  const data = await apiFetch<{ success: true; accessToken: string; user: User }>(
+    '/api/auth/google',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    },
+    false,
+  );
+  accessToken = data.accessToken;
+  return data.user;
+}
+
+export async function fetchOriginalResumePreview(generatedResumeId: string): Promise<{
+  blobUrl: string;
+  fileName: string;
+  fileType: string;
+  rawText: string | null;
+}> {
+  const headers = new Headers();
+  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+
+  const res = await fetch(
+    `${API_BASE}/api/generated-resume/${encodeURIComponent(generatedResumeId)}/original-file`,
+    { headers, credentials: 'include' },
+  );
+  if (!res.ok) {
+    throw new ApiClientError(res.status, 'ORIGINAL_FILE_UNAVAILABLE', 'Original uploaded resume file is unavailable.');
+  }
+
+  const fileType = (res.headers.get('X-Original-File-Type') || '').toLowerCase();
+  const fileName = res.headers.get('X-Original-File-Name') || `original.${fileType || 'pdf'}`;
+  const blob = await res.blob();
+  const blobUrl = URL.createObjectURL(blob);
+
+  // For DOCX / DOC / TXT where browsers cannot render binary inline, also fetch clean extracted text
+  let rawText: string | null = null;
+  if (fileType === 'docx' || fileType === 'doc' || fileType === 'txt' || (!blob.type.includes('pdf') && !blob.type.startsWith('image/'))) {
+    try {
+      const textData = await apiFetch<{ success: true; rawText: string }>(
+        `/api/generated-resume/${encodeURIComponent(generatedResumeId)}/original-file?asText=true`,
+      );
+      rawText = textData.rawText || '';
+    } catch {
+      rawText = null;
+    }
+  }
+
+  return { blobUrl, fileName, fileType: fileType || (blob.type.includes('pdf') ? 'pdf' : 'file'), rawText };
+}
+
 export async function downloadArtifact(
   generatedResumeId: string,
   format: 'pdf' | 'html' | 'docx',

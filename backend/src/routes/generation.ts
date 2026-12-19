@@ -339,6 +339,75 @@ export function createGenerationRouter(config: Config, store: MongoStore): Route
     },
   );
 
+  // GET /api/generated-resume/:generatedResumeId/original-file
+  // Streams the original uploaded resume (PDF/image inline) or returns extracted text when ?asText=true
+  router.get(
+    '/generated-resume/:generatedResumeId/original-file',
+    requireAuth,
+    async (req: AuthenticatedRequest, res, next) => {
+      try {
+        const id = String(req.params.generatedResumeId || '');
+        const doc = await store.generatedResumes.findOne(buildIdFilter(id, req.user!._id!));
+        if (!doc) {
+          return next(Errors.notFound('GENERATED_RESUME_NOT_FOUND', 'Generated resume not found.'));
+        }
+
+        const resumeDoc = await store.resumes.findOne({ _id: doc.resumeId, userId: req.user!._id! });
+        if (!resumeDoc) {
+          return next(Errors.notFound('RESUME_NOT_FOUND', 'Original source resume was not found.'));
+        }
+
+        const fileType = (resumeDoc.fileType || '').toLowerCase();
+        const fileName = resumeDoc.originalFileName || `original.${fileType || 'pdf'}`;
+        const raw = (resumeDoc.parserResponse?.raw || {}) as Record<string, unknown>;
+        const rawText = typeof raw.text === 'string' ? raw.text : '';
+
+        if (req.query.asText === 'true') {
+          res.json({
+            success: true,
+            fileName,
+            fileType,
+            rawText,
+          });
+          return;
+        }
+
+        const ref = resumeDoc.originalFile;
+        if (!ref?.storageKey) {
+          return next(Errors.notFound('ORIGINAL_FILE_NOT_FOUND', 'Original file binary is not stored.'));
+        }
+
+        const downloaded = await storage.download('uploads', ref.storageKey, ref.storageProvider);
+        if (!downloaded) {
+          return next(Errors.notFound('ORIGINAL_FILE_NOT_FOUND', 'Original file binary could not be retrieved.'));
+        }
+
+        const mimeByType: Record<string, string> = {
+          pdf: 'application/pdf',
+          png: 'image/png',
+          jpg: 'image/jpeg',
+          jpeg: 'image/jpeg',
+          jfif: 'image/jpeg',
+          txt: 'text/plain; charset=utf-8',
+          doc: 'application/msword',
+          docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        };
+        const contentType = mimeByType[fileType] || downloaded.contentType || 'application/octet-stream';
+        const safeName = fileName.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 120) || 'original_resume';
+        const inlineSafe = fileType === 'pdf' || fileType === 'png' || fileType === 'jpg' || fileType === 'jpeg' || fileType === 'jfif' || fileType === 'txt';
+
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Content-Disposition', `${inlineSafe ? 'inline' : 'attachment'}; filename="${safeName}"`);
+        res.setHeader('X-Original-File-Name', safeName);
+        res.setHeader('X-Original-File-Type', fileType || 'unknown');
+        res.setHeader('Content-Length', String(downloaded.buffer.length));
+        res.send(downloaded.buffer);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
   // GET /api/generated-resume/:generatedResumeId
   router.get(
     '/generated-resume/:generatedResumeId',

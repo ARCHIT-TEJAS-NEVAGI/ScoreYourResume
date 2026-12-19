@@ -27,6 +27,7 @@ import {
   improveGeneratedResume,
 } from '../api';
 import type { DensityKey, GeneratedResumeDetail, TemplateKey } from '../types';
+import { BeforeAfterPreview } from './BeforeAfterPreview';
 import { CoverLetterPanel } from './CoverLetterPanel';
 import { InlineEditorPanel } from './InlineEditorPanel';
 
@@ -46,7 +47,7 @@ type SectionKey = 'summary' | 'skills' | 'experience' | 'projects';
 
 export function ResultView({ detail, onUpdated }: ResultViewProps) {
   const [tab, setTab] = useState<'improve' | 'preview' | 'analysis' | 'cover' | 'json'>('improve');
-  const [showEditor, setShowEditor] = useState(true);
+  const [previewMode, setPreviewMode] = useState<'compare' | 'editor' | 'full'>('compare');
   const [downloading, setDownloading] = useState<'pdf' | 'html' | 'docx' | null>(null);
   const [compacting, setCompacting] = useState(false);
   const [dlError, setDlError] = useState<string | null>(null);
@@ -626,41 +627,74 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
         )}
 
         {tab === 'preview' && (
-          <div className="p-4 bg-slate-100 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-slate-600 font-medium">
+          <div className="p-4 sm:p-5 bg-paper/70 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs font-mono text-ink-muted">
                 Live A4 Preview ({detail.pageCount || 1} page{(detail.pageCount || 1) === 1 ? '' : 's'})
               </span>
-              <button
-                type="button"
-                onClick={() => setShowEditor((v) => !v)}
-                className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                {showEditor ? 'Hide Inline Editor' : 'Open Inline Editor'}
-              </button>
-            </div>
-            <div className={`grid gap-4 ${showEditor ? 'lg:grid-cols-2' : 'grid-cols-1'}`}>
-              {showEditor && (
-                <InlineEditorPanel
-                  detail={detail}
-                  onUpdated={(updated) => onUpdated?.(updated)}
-                />
-              )}
-              <div>
-                {detail.html ? (
-                  <iframe
-                    title="Resume Preview"
-                    srcDoc={detail.html}
-                    sandbox=""
-                    className="w-full h-[840px] bg-white rounded-xl border border-slate-200 shadow-inner"
-                  />
-                ) : (
-                  <div className="p-12 text-center text-slate-500 text-sm bg-white rounded-xl">
-                    HTML preview unavailable for this record.
-                  </div>
-                )}
+              <div className="inline-flex rounded-lg bg-linen border border-rule p-1 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode('compare')}
+                  className={`px-3 py-1.5 rounded-md transition ${
+                    previewMode === 'compare'
+                      ? 'bg-cream text-ink shadow-sm border border-rule/80'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  Before / After
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode('editor')}
+                  className={`px-3 py-1.5 rounded-md transition ${
+                    previewMode === 'editor'
+                      ? 'bg-cream text-ink shadow-sm border border-rule/80'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  Live Editor
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode('full')}
+                  className={`px-3 py-1.5 rounded-md transition ${
+                    previewMode === 'full'
+                      ? 'bg-cream text-ink shadow-sm border border-rule/80'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  Full Preview
+                </button>
               </div>
             </div>
+
+            {previewMode === 'compare' ? (
+              <BeforeAfterPreview detail={detail} />
+            ) : (
+              <div className={`grid gap-4 ${previewMode === 'editor' ? 'lg:grid-cols-2' : 'grid-cols-1'}`}>
+                {previewMode === 'editor' && (
+                  <InlineEditorPanel
+                    detail={detail}
+                    onUpdated={(updated) => onUpdated?.(updated)}
+                  />
+                )}
+                <div>
+                  {detail.html ? (
+                    <iframe
+                      title="Resume Preview"
+                      srcDoc={detail.html}
+                      sandbox=""
+                      className="w-full h-[840px] bg-white rounded-xl border border-rule shadow-inner"
+                    />
+                  ) : (
+                    <div className="p-12 text-center text-ink-muted text-sm bg-cream rounded-xl border border-rule">
+                      HTML preview unavailable for this record.
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
 

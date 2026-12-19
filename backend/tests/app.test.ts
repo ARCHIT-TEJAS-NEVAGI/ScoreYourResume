@@ -214,6 +214,12 @@ describe('backend HTTP API', () => {
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('ok');
     expect(res.body.mongodb).toBe('connected');
+
+    const authCfg = await request(app).get('/api/auth/config');
+    expect(authCfg.status).toBe(200);
+    expect(authCfg.body.success).toBe(true);
+    expect(authCfg.body.googleClientId).toBeNull();
+    expect(authCfg.body.demoAuthEnabled).toBe(true);
   });
 
   it('registers, logs in, and resolves /api/auth/me', async () => {
@@ -354,6 +360,19 @@ describe('backend HTTP API', () => {
       expect(detail.body.generatedResume.improvementPlan.highLevelKeywordsBySection).toHaveLength(4);
       expect(detail.body.generatedResume.improvementPlan.suggestions.length).toBeGreaterThan(0);
       expect(detail.body.generatedResume.semanticStats).toBeDefined();
+
+      const originalBin = await request(app)
+        .get(`/api/generated-resume/${gen.body.generatedResumeId}/original-file`)
+        .set('Authorization', `Bearer ${token}`);
+      expect(originalBin.status).toBe(200);
+      expect(originalBin.headers['x-original-file-type']).toBe('txt');
+      expect(originalBin.text).toContain('Archit Nevagi Resume');
+
+      const originalText = await request(app)
+        .get(`/api/generated-resume/${gen.body.generatedResumeId}/original-file?asText=true`)
+        .set('Authorization', `Bearer ${token}`);
+      expect(originalText.status).toBe(200);
+      expect(originalText.body.rawText).toContain('Archit Nevagi');
 
       const improved = await request(app)
         .post(`/api/generated-resume/${gen.body.generatedResumeId}/improve`)
