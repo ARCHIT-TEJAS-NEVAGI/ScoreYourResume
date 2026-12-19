@@ -28,6 +28,13 @@ _ENCRYPTION_HINTS = ("encrypt", "password", "pwd")
 _PDF_OCR_MIN_CHARS = 10
 #: Render zoom for the OCR fallback (~216 DPI) — high enough for small fonts.
 _OCR_RENDER_ZOOM = 3.0
+#: Private-use Wingdings/Symbol bullet glyphs emitted by Word/Canva PDF exports.
+_PUA_BULLET_RE = re.compile(r"[\uf0b7\uf0a7\uf0d8\uf076\uf0fc\uf02d\uf0e0]")
+
+
+def _normalize_pdf_bullets(text: str) -> str:
+    """Replace private-use Wingdings bullet glyphs with newline-separated ``• ``."""
+    return _PUA_BULLET_RE.sub("\n• ", text)
 
 
 class PDFParser(BaseParser):
@@ -70,7 +77,7 @@ class PDFParser(BaseParser):
                 text = _ocr_page(pdf, index) or base
 
             if text.strip():
-                pages.append(text.strip())
+                pages.append(_normalize_pdf_bullets(text).strip())
 
         return "\n\n".join(pages)
 

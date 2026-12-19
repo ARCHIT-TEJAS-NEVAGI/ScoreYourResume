@@ -121,17 +121,17 @@ export function buildOptimizerPrompt(input: OptimizerRequest): string {
     : '';
 
   let prompt = composePrompt(OPTIMIZER, vars, payload);
-  if (targetCompany || targetRole || companySummary) {
-    const contextLines = [
-      '## Target Company & Role Tailoring Context',
-      targetCompany ? `- Target Company: ${targetCompany}` : '',
-      targetRole ? `- Target Role: ${targetRole}` : '',
-      companySummary ? `- Verified Public Company Background: ${companySummary}` : '',
-      '- Tailor summary, bullet ordering, and phrasing for this company domain and role alongside the JD.',
-      '- STRICT RULE: Only highlight real facts from the original resume. Never invent facts.',
-    ].filter(Boolean);
-    prompt += `\n\n---\n\n${contextLines.join('\n')}`;
-  }
+  const ragDirectives = [
+    '## Full-Resume RAG Grounding & Section Completeness',
+    '- Treat the ENTIRE original resume text and parsed sections as your RAG base (authoritative source of truth).',
+    '- Your goal is to IMPROVE and ELEVATE every section present in the original resume — NEVER trim it down to just summary, skills, experience, and education.',
+    '- ALWAYS include and highlight: contact.title (professional headline), Projects / Key Implementations (with technologies and impact bullets when present), Certifications, Languages, Awards, Volunteer work, Publications, and ALL custom sections (e.g. Core Expertise, Key Implementations, Achievements) in additional_sections.',
+    targetCompany ? `- Target Company: ${targetCompany}` : '',
+    targetRole ? `- Target Role: ${targetRole}` : '',
+    companySummary ? `- Verified Public Company Background: ${companySummary}` : '',
+    '- STRICT RULE: Only highlight real facts from the original resume. Never invent facts.',
+  ].filter(Boolean);
+  prompt += `\n\n---\n\n${ragDirectives.join('\n')}`;
 
   return prompt;
 }

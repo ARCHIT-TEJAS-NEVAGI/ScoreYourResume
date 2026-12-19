@@ -5,6 +5,7 @@ import { createApp } from '../src/app.js';
 import type { Config } from '../src/config.js';
 import type { MongoStore } from '../src/db/mongo.js';
 import { normalizeResumeForRenderer } from '../src/services/normalizer.js';
+import { preserveAllSourceSections } from '../src/services/resumeEnricher.js';
 import { computeDeterministicAtsScore } from '../src/services/scorer.js';
 import { generatePublicId } from '../src/utils/ids.js';
 import { hashPassword, verifyPassword } from '../src/utils/password.js';
@@ -641,6 +642,49 @@ describe('backend HTTP API', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({ url: 'http://127.0.0.1/admin' });
     expect(r2.status).toBe(400);
+  });
+
+  it('preserves all source resume sections via RAG grounding (projects, certs, languages, custom sections)', () => {
+    const bareOptimized = {
+      contact: { name: 'Archit Tejas Nevagi' },
+      summary: 'AI & Python Trainer.',
+      skills: ['Python'],
+      experience: [{ title: 'Trainer', company: 'MCE', bullets: ['Taught Python.'] }],
+      projects: [],
+      education: [],
+      certifications: [],
+      languages: [],
+      additional_sections: [],
+    };
+    const sourceData = {
+      contact: { name: 'Archit Tejas Nevagi', title: 'AI & ML Trainer', email: 'archit@example.com' },
+      skills: ['Python', 'FastAPI', 'MongoDB'],
+      projects: [{ title: 'ATS Resume Optimizer', description: 'Built multi-service ATS platform.' }],
+      education: [{ institution: 'Jain College of Engineering', degree: 'B.E.', field_of_study: 'CSE' }],
+      certifications: ['Artificial Intelligence Fundamentals'],
+      languages: ['English', 'Hindi', 'Marathi'],
+      additional_sections: {
+        'KEY IMPLEMENTATIONS': ['Data Classification Model', 'RAG Pipeline'],
+        'CORE EXPERTISE': ['Prompt Engineering', 'LLM Workflows'],
+      },
+    };
+
+    const enriched = preserveAllSourceSections(bareOptimized, sourceData, '') as Record<string, unknown>;
+    const contact = enriched.contact as Record<string, unknown>;
+    expect(contact.title).toBe('AI & ML Trainer');
+    expect(contact.email).toBe('archit@example.com');
+    expect(enriched.skills).toEqual(['Python', 'FastAPI', 'MongoDB']);
+    expect((enriched.projects as Array<Record<string, unknown>>).map((p) => p.name)).toEqual([
+      'ATS Resume Optimizer',
+      'Data Classification Model',
+      'RAG Pipeline',
+    ]);
+    expect((enriched.education as unknown[]).length).toBe(1);
+    expect((enriched.certifications as unknown[]).length).toBe(1);
+    expect((enriched.languages as unknown[]).length).toBe(3);
+    expect((enriched.additional_sections as Array<Record<string, unknown>>).map((s) => s.title)).toEqual([
+      'CORE EXPERTISE',
+    ]);
   });
 
   it('formats downstream 422 Pydantic errors into clear human-readable messages', async () => {

@@ -40,8 +40,9 @@ function bulletsFromEntry(entry: Record<string, unknown>): string[] {
   }
   if (typeof entry.description === 'string' && entry.description.trim()) {
     return entry.description
-      .split('\n')
-      .map((s) => s.replace(/^[\-\*•]\s*/, '').trim())
+      .replace(/[\uf0b7\uf0a7\uf0d8\uf076\uf0fc•◦‣⁃▪●]/g, '\n')
+      .split(/\r?\n/)
+      .map((s) => s.replace(/^[\-\*•◦‣⁃▪●\uf0b7\s]+/, '').trim())
       .filter(Boolean);
   }
   return [];

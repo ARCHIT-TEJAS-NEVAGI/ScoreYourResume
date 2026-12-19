@@ -28,6 +28,7 @@ import { researchCompany } from './companyResearch.js';
 import { computeResumeDiff } from './diff.js';
 import { buildImprovementPlan } from './improver.js';
 import { normalizeResumeForRenderer } from './normalizer.js';
+import { preserveAllSourceSections } from './resumeEnricher.js';
 import { computeDeterministicAtsScore } from './scorer.js';
 import { StorageService } from './storage.js';
 
@@ -365,7 +366,10 @@ export async function runGenerationPipeline(
         jobDescription: jdInput,
         atsKeywords: extractedKeywords,
       });
-      optimized.resume = normalizeResumeForRenderer(optimized.resume, fallbackName);
+      optimized.resume = normalizeResumeForRenderer(
+        preserveAllSourceSections(optimized.resume, parsedResume.data, parsedResume.text),
+        fallbackName,
+      );
 
       emit('verifying', 'Verifying truthfulness & information retention...');
       verificationReport = await callCloudflareVerify(config, {
@@ -390,7 +394,10 @@ export async function runGenerationPipeline(
             },
           },
         });
-        optimized.resume = normalizeResumeForRenderer(optimized.resume, fallbackName);
+        optimized.resume = normalizeResumeForRenderer(
+          preserveAllSourceSections(optimized.resume, parsedResume.data, parsedResume.text),
+          fallbackName,
+        );
         verificationReport = await callCloudflareVerify(config, {
           originalResume: resumeInput,
           optimizedResume: optimized.resume,

@@ -26,7 +26,41 @@ _PHONE_RE = re.compile(
     re.IGNORECASE,
 )
 
-_LOCATION_RE = re.compile(r"\b([A-Z][a-zA-Z]+(?: [A-Z][a-zA-Z]+)*),\s*([A-Z]{2}|[A-Z][a-zA-Z]+)\b")
+_LOCATION_RE = re.compile(r"\b([A-Z][a-zA-Z]+(?: [A-Z][a-zA-Z]+)*)\s*,\s*([A-Z]{2}|[A-Z][a-zA-Z]+)\b")
+
+_TECH_LOCATION_STOPWORDS = frozenset({
+    "sql", "python", "java", "javascript", "typescript", "html", "css", "react", "node",
+    "mongodb", "mysql", "postgresql", "postgres", "redis", "docker", "kubernetes", "aws",
+    "azure", "gcp", "flask", "django", "fastapi", "git", "github", "pandas", "numpy",
+    "tableau", "power", "excel", "tensorflow", "pytorch", "sklearn", "opencv", "c++",
+    "api", "apis", "rest", "graphql", "linux", "firebase", "supabase", "bootstrap",
+    "tailwind", "express", "spring", "selenium", "postman", "streamlit", "dbt", "etl",
+})
+
+_PROGRAMMING_LANG_REJECTION = frozenset({
+    "java", "javascript", "typescript", "python", "c", "c++", "c#", "go", "golang", "rust",
+    "sql", "html", "html5", "css", "css3", "react", "react.js", "reactjs", "node.js",
+    "nodejs", "express", "express.js", "mongodb", "mysql", "postgresql", "aws", "azure",
+    "gcp", "git", "github", "postman", "docker", "kubernetes", "bootstrap", "tailwind",
+    "flask", "django", "fastapi", "frontend", "backend", "databases", "tools", "cloud",
+    "foundations", "vs", "code", "bash", "shell", "php", "ruby", "swift", "kotlin",
+})
+
+_NON_DEGREE_PHRASES_RE = re.compile(
+    r"master\s+of\s+ceremonies|training\s+associate|sales\s+associate|research\s+associate|associate\s+engineer|associate\s+software",
+    re.IGNORECASE,
+)
+
+_ACTION_VERB_LINE_STARTERS = frozenset({
+    "engineered", "developed", "built", "designed", "implemented", "created",
+    "analyzed", "analysed", "optimized", "optimised", "integrated", "managed",
+    "delivered", "conducted", "worked", "assisted", "supported", "led",
+    "collaborated", "visualized", "visualised", "identified", "executed",
+    "drive", "drove", "performed", "coordinated", "contributed", "served",
+    "achieved", "automated", "architected", "deployed", "launched", "reduced",
+    "increased", "improved", "streamlined", "simplified", "mentored", "selected",
+    "working", "processed", "structured", "maintained", "participate", "continue",
+})
 
 _YEAR_RE = re.compile(r"(?:19|20)\d{2}")
 _MONTH_RE = re.compile(
@@ -70,9 +104,20 @@ _SECTION_HEADER_WORDS = (
     "professional background",
     "experience",
     "technical skills",
+    "technical stack",
+    "tech stack",
+    "key skills",
+    "core expertise",
+    "expertise",
     "skills",
     "core competencies",
+    "key implementations",
+    "key projects",
+    "selected projects",
+    "academic projects",
+    "personal projects",
     "projects",
+    "project",
     "projects & research",
     "project experience",
     "internships",
@@ -84,8 +129,14 @@ _SECTION_HEADER_WORDS = (
     "credentials",
     "licenses",
     "licences",
+    "awards & certifications",
+    "certifications & awards",
     "achievements",
     "awards",
+    "leadership & activities",
+    "leadership & achievements",
+    "relevant coursework",
+    "coursework",
     "honours",
     "honors",
     "distinctions",
@@ -160,9 +211,20 @@ _TYPED_SECTION_KEYS = frozenset(
         "professional background",
         "experience",
         "technical skills",
+        "technical stack",
+        "tech stack",
+        "key skills",
         "skills",
         "core competencies",
+        "core expertise",
+        "expertise",
         "projects",
+        "project",
+        "key implementations",
+        "key projects",
+        "selected projects",
+        "academic projects",
+        "personal projects",
         "projects & research",
         "project experience",
         "internships",
@@ -174,6 +236,8 @@ _TYPED_SECTION_KEYS = frozenset(
         "credentials",
         "licenses",
         "licences",
+        "awards & certifications",
+        "certifications & awards",
         "achievements",
         "awards",
         "honours",
@@ -467,6 +531,10 @@ _SKILL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
 )
 
 
+_INLINE_BULLET_SPLIT_RE = re.compile(r"(?<=[^\n])\s*([\uf0b7\uf0a7\uf0d8\uf076•◦‣⁃])\s+")
+_PUA_BULLET_GLYPHS_RE = re.compile(r"[\uf0b7\uf0a7\uf0d8\uf076\uf0fc\uf02d]")
+
+
 class ResumeExtractor:
     """Extract structured resume data from raw text."""
 
@@ -479,7 +547,11 @@ class ResumeExtractor:
         Returns:
             ResumeData: Structured resume with ``extracted=True``.
         """
-        lines = [line.strip() for line in raw_text.splitlines()]
+        # Split inline Wingdings / Unicode bullets onto separate lines for extraction
+        # while keeping ``raw_text`` verbatim in the returned payload.
+        normalized = _PUA_BULLET_GLYPHS_RE.sub("\n• ", raw_text)
+        normalized = _INLINE_BULLET_SPLIT_RE.sub(r"\n\1 ", normalized)
+        lines = [line.strip() for line in normalized.splitlines()]
         text = "\n".join(lines)
         non_empty = [line for line in lines if line]
 
@@ -543,9 +615,22 @@ class ResumeExtractor:
         if phone is not None:
             contact.phone = phone
 
-        location_match = _LOCATION_RE.search(joined)
-        if location_match is not None:
-            contact.location = f"{location_match.group(1)}, {location_match.group(2)}"
+        # Only inspect header lines BEFORE the first section header for location
+        # so skill lists like "Matplotlib, Seaborn" or "Notebook, Google" never match.
+        header_lines: list[str] = []
+        for ln in lines:
+            if _is_section_header(ln):
+                break
+            header_lines.append(ln)
+        header_text = "\n".join(header_lines) if header_lines else joined
+
+        for match in _LOCATION_RE.finditer(header_text):
+            p1, p2 = match.group(1).strip(), match.group(2).strip()
+            combined_low = f"{p1} {p2}".lower()
+            if any(tok in _TECH_LOCATION_STOPWORDS for tok in re.split(r"[\s/&]+", combined_low)):
+                continue
+            contact.location = f"{p1}, {p2}"
+            break
 
         contact.name = self._find_name(lines)
         return contact
@@ -629,7 +714,7 @@ class ResumeExtractor:
         if any(re.search(r"\d", word) for word in words):
             return False
         for word in words:
-            if not re.fullmatch(r"[A-Za-z]+(?:['.\-][A-Za-z]+)*", word):
+            if not re.fullmatch(r"[A-Za-z]+(?:['.\-][A-Za-z]+)*\.?", word):
                 return False
         capitalized = sum(1 for word in words if word[:1].isupper())
         return capitalized >= len(words) - 1
@@ -721,7 +806,19 @@ class ResumeExtractor:
             if pattern.search(text):
                 found.append(label)
 
-        section = _slice_section(lines, ("skills", "technical skills", "core competencies"))
+        section = _slice_section(
+            lines,
+            (
+                "skills",
+                "technical skills",
+                "technical stack",
+                "tech stack",
+                "key skills",
+                "core competencies",
+                "core expertise",
+                "expertise",
+            ),
+        )
         if section:
             section_text = " ".join(section)
             for label, pattern in _SKILL_PATTERNS:
@@ -746,6 +843,8 @@ class ResumeExtractor:
         seen: set[tuple[str, str]] = set()
 
         for index, line in enumerate(lines):
+            if _NON_DEGREE_PHRASES_RE.search(line):
+                continue
             degree_match = _DEGREE_RE.search(line)
             if degree_match is None:
                 continue
@@ -925,6 +1024,8 @@ class ResumeExtractor:
         Returns:
             list[ExperienceEntry]: Up to six deduplicated records.
         """
+        # Prefer true work-experience / internship sections FIRST so a page-1
+        # PROJECTS block never shadows a page-2 INTERNSHIP section.
         section = _slice_section(
             lines,
             (
@@ -933,15 +1034,21 @@ class ResumeExtractor:
                 "employment history",
                 "professional background",
                 "experience",
-                "projects",
-                "projects & research",
-                "project experience",
                 "internships",
                 "internship",
-                "research experience",
-                "research",
             ),
         )
+        if section is None:
+            section = _slice_section(
+                lines,
+                (
+                    "projects",
+                    "projects & research",
+                    "project experience",
+                    "research experience",
+                    "research",
+                ),
+            )
         if section is not None:
             return self._entries_from_lines(section, restrict=False)
         return self._entries_from_lines([line for line in lines if line], restrict=True)
@@ -963,6 +1070,12 @@ class ResumeExtractor:
             lines,
             (
                 "projects",
+                "project",
+                "key projects",
+                "selected projects",
+                "academic projects",
+                "personal projects",
+                "key implementations",
                 "projects & research",
                 "project experience",
                 "research experience",
@@ -971,7 +1084,87 @@ class ResumeExtractor:
         )
         if section is None:
             return []
-        return self._entries_from_lines(section, restrict=False)
+        # Numbered project blocks (e.g. "1. Smart Vision Assistance System")
+        numbered_re = re.compile(r"^\d{1,2}\.\s+\S+")
+        if sum(1 for ln in section if numbered_re.match(ln.strip())) >= 2:
+            numbered_entries: list[ExperienceEntry] = []
+            cur_title: str | None = None
+            cur_body: list[str] = []
+            cur_dates: str | None = None
+            for raw_line in section:
+                s = raw_line.strip()
+                if not s or _is_section_header(s):
+                    continue
+                if numbered_re.match(s):
+                    if cur_title:
+                        numbered_entries.append(
+                            ExperienceEntry(
+                                company=None,
+                                title=cur_title,
+                                dates=cur_dates,
+                                description="\n".join(cur_body)[:1200] or None,
+                            )
+                        )
+                    cur_title = re.sub(r"^\d{1,2}\.\s+", "", s).strip()
+                    cur_body = []
+                    cur_dates = self._find_dates(cur_title)
+                elif cur_title:
+                    if cur_dates is None:
+                        cur_dates = self._find_dates(s)
+                    cur_body.append(self._strip_markers(s))
+            if cur_title:
+                numbered_entries.append(
+                    ExperienceEntry(
+                        company=None,
+                        title=cur_title,
+                        dates=cur_dates,
+                        description="\n".join(cur_body)[:1200] or None,
+                    )
+                )
+            if numbered_entries:
+                return numbered_entries[:8]
+        entries = self._entries_from_lines(section, restrict=False)
+        if entries:
+            return entries
+        # Fallback for bullet-headed projects ("Lost and Found Website\n• Designed...")
+        # or concise bullet-list sections (e.g. KEY IMPLEMENTATIONS).
+        bullet_entries: list[ExperienceEntry] = []
+        seen_names: set[str] = set()
+        current_title: str | None = None
+        current_bullets: list[str] = []
+        def _flush():
+            if current_title and current_title.lower() not in seen_names:
+                seen_names.add(current_title.lower())
+                bullet_entries.append(
+                    ExperienceEntry(
+                        company=None,
+                        title=current_title,
+                        dates=None,
+                        description="\n".join(current_bullets)[:1200] or None,
+                    )
+                )
+
+        for raw_line in section:
+            s = raw_line.strip()
+            if not s or _is_section_header(s):
+                continue
+            is_bullet = s[0] in {"•", "◦", "*", "·", "–", "-", "‣"} or bool(re.match(r"^(?:About|Result|Tools)\s*:", s, re.I))
+            cleaned = self._strip_markers(s)
+            if not cleaned:
+                continue
+            if is_bullet and current_title:
+                current_bullets.append(cleaned)
+            elif not is_bullet and len(cleaned) <= 120:
+                _flush()
+                current_title = cleaned
+                current_bullets = []
+            elif len(cleaned) <= 160:
+                current_title = cleaned
+                _flush()
+                current_title = None
+                current_bullets = []
+        _flush()
+        return bullet_entries[:8]
 
     def _entries_from_lines(self, candidates: list[str], restrict: bool) -> list[ExperienceEntry]:
         """Build experience/project records from title-like candidate lines.
@@ -995,12 +1188,40 @@ class ResumeExtractor:
                 index += 1
                 continue
 
+            # Handle "Company  Location" on the line directly ABOVE "Role (Full-Time)  Dates"
+            next_line = candidates[index + 1] if index + 1 < count else ""
+            swapped_company: str | None = None
+            if (
+                next_line
+                and not _TITLE_RE.search(re.sub(r"\([^)]*\)", "", line))
+                and self._find_dates(line) is None
+                and _TITLE_RE.search(re.sub(r"\([^)]*\)", "", next_line))
+                and self._find_dates(next_line) is not None
+            ):
+                swapped_company = self._clean_company(line)
+                line = next_line
+                index += 1
+
             title, inline_company, inline_dates = self._parse_title_line(line)
+            if swapped_company and not inline_company:
+                inline_company = swapped_company
             body: list[str] = []
             index += 1
             while index < count:
                 body_line = candidates[index]
-                if self._is_title_line(body_line, restrict) or _is_section_header(body_line):
+                if _is_section_header(body_line):
+                    break
+                # A "Company | Location | Date" line directly under a bare title belongs
+                # to the current entry's metadata rather than starting a new entry.
+                stripped_parens = re.sub(r"\([^)]*\)", "", body_line)
+                is_company_date_meta = (
+                    len(body) == 0
+                    and inline_dates is None
+                    and "|" in stripped_parens
+                    and self._find_dates(body_line) is not None
+                    and not _TITLE_RE.search(stripped_parens)
+                )
+                if not is_company_date_meta and self._is_title_line(body_line, restrict):
                     break
                 body.append(body_line)
                 index += 1
@@ -1025,38 +1246,42 @@ class ResumeExtractor:
     def _extract_certifications(self, lines: list[str]) -> list[str]:
         """Collect certification/credential items.
 
-        Handles both a real ``CERTIFICATIONS`` section and an inline
-        ``Certifications:`` label (the ``ADDITIONAL INFORMATION`` layout).
-
-        Args:
-            lines: All lines of the resume.
-
-        Returns:
-            list[str]: Deduplicated certification names.
+        Handles both a real ``CERTIFICATIONS`` section, combined headers like
+        ``Awards & Certifications``, and inline ``Certifications:`` labels.
         """
-        return self._collect_inline_items(
+        raw_items = self._collect_inline_items(
             lines,
             re.compile(
-                r"^\s*(?:certifications?|certificates?|licenses?|licences?|credentials?)\b",
+                r"^\s*(?:awards?\s*&\s*)?(?:certifications?|certificates?|licenses?|licences?|credentials?)\b",
                 re.IGNORECASE,
             ),
             split_commas=False,
         )
+        cleaned_items: list[str] = []
+        for item in raw_items:
+            if re.match(r"^(?:issued\s+on:|credential\b|verify\s+credential|certification\s+link)", item, re.IGNORECASE):
+                continue
+            item = re.sub(r"\s+(?:verify\s+credential|certification\s+link)\s*$", "", item, flags=re.IGNORECASE).strip()
+            if item:
+                cleaned_items.append(item)
+        return cleaned_items
 
     def _extract_languages(self, lines: list[str]) -> list[str]:
-        """Collect language names, allowing comma-separated lists.
-
-        Args:
-            lines: All lines of the resume.
-
-        Returns:
-            list[str]: Deduplicated languages.
-        """
-        return self._collect_inline_items(
+        """Collect human spoken languages, excluding programming-language skill lists."""
+        raw_items = self._collect_inline_items(
             lines,
             re.compile(r"^\s*languages?\b", re.IGNORECASE),
             split_commas=True,
         )
+        out: list[str] = []
+        for item in raw_items:
+            low = item.lower().strip()
+            if any(tok in _PROGRAMMING_LANG_REJECTION for tok in re.split(r"[\s:/&]+", low)):
+                continue
+            if ":" in item:
+                continue
+            out.append(item)
+        return out
 
     def _extract_publications(self, lines: list[str]) -> list[str]:
         """Collect publications/papers, each item kept whole.
@@ -1318,9 +1543,18 @@ class ResumeExtractor:
         stripped = line.strip()
         if not stripped or _is_section_header(stripped):
             return False
-        if stripped and stripped[0] in {"•", "◦", "*", "·"}:
+        if stripped and stripped[0] in {"•", "◦", "*", "·", "–", "-", "‣", "["}:
             return False
-        if len(stripped) > 80 or len(stripped.split()) > 12:
+        # Skip plain un-prefixed prose/bullet sentences starting with action verbs
+        if "|" not in stripped and "–" not in stripped and "—" not in stripped:
+            first_word = stripped.split()[0].rstrip(",.:;").lower()
+            if first_word in _ACTION_VERB_LINE_STARTERS:
+                return False
+        # Allow longer project/role headers when separated by "|" and containing a year
+        has_pipe_date = "|" in stripped and bool(_YEAR_RE.search(stripped))
+        max_len = 135 if has_pipe_date else 85
+        max_words = 22 if has_pipe_date else 13
+        if len(stripped) > max_len or len(stripped.split()) > max_words:
             return False
         # A bare date line (e.g. "(2023–Present)") is not a title.
         date = ResumeExtractor._find_dates(stripped)
@@ -1424,6 +1658,15 @@ class ResumeExtractor:
         if not title:
             return None
 
+        # When a body line looks like "Media Computer Education, Belagavi | June 2023 – Present",
+        # pull the company part before the separator instead of dropping the line blindly.
+        if company is None:
+            for line in body:
+                if "|" in line and self._find_dates(line):
+                    left = line.split("|", 1)[0].strip()
+                    if left and len(left) <= 80:
+                        company = ResumeExtractor._clean_company(left)
+                        break
         if company is None:
             company = self._find_company_in_body(body)
         if dates is None:
@@ -1433,9 +1676,14 @@ class ResumeExtractor:
 
         remaining: list[str] = []
         for line in body:
-            if company and company in line:
+            stripped_line = line.strip()
+            if company and company in stripped_line and (
+                stripped_line == company or (dates and dates in stripped_line)
+            ):
                 continue
-            if dates and dates in line:
+            if dates and dates in stripped_line and len(stripped_line.split()) <= 10:
+                continue
+            if company and stripped_line.startswith(company) and dates and dates in stripped_line:
                 continue
             remaining.append(line)
 
@@ -1448,13 +1696,16 @@ class ResumeExtractor:
             date = self._find_dates(cleaned)
             if date is not None and cleaned.strip("() \t") == date:
                 continue
+            # Skip stray company/location-only header lines
+            if company and cleaned.rstrip(" ,|") == company:
+                continue
             description_parts.append(cleaned)
 
         return ExperienceEntry(
             company=company,
             title=title,
             dates=dates,
-            description=" ".join(description_parts)[:600] or None,
+            description="\n".join(description_parts)[:2000] or None,
         )
 
     @staticmethod
