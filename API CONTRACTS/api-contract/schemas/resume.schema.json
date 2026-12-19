@@ -1,0 +1,143 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://api.atsresumegen.com/schemas/resume.schema.json",
+  "title": "Resume",
+  "description": "A parsed source resume document. Stored in the MongoDB 'resumes' collection and returned by the Resume Parser API (/parse).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "userId",
+    "fileName",
+    "fileType",
+    "fileSize",
+    "status",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^res_[a-z0-9]{16,}$",
+      "description": "Resume identifier."
+    },
+    "userId": {
+      "type": "string",
+      "pattern": "^user_[a-z0-9]{16,}$",
+      "description": "Owning user identifier."
+    },
+    "fileName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "description": "Display file name."
+    },
+    "fileType": {
+      "enum": ["pdf", "docx", "doc", "txt", "png", "jpg", "jpeg", "jfif"],
+      "description": "Lowercase file extension returned by the parser (not a MIME type)."
+    },
+    "fileSize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10485760,
+      "description": "File size in bytes (≤ 10 MB)."
+    },
+    "storageKey": {
+      "type": "string",
+      "description": "Object-storage key for the original file."
+    },
+    "fileUrl": {
+      "type": "string",
+      "format": "uri",
+      "description": "Signed URL to the original file."
+    },
+    "status": {
+      "enum": ["processing", "completed", "failed"],
+      "description": "Parsing lifecycle state."
+    },
+    "parseError": {
+      "type": ["string", "null"],
+      "description": "Error code if status is 'failed'."
+    },
+    "parsedData": {
+      "$ref": "#/definitions/parsedResume",
+      "description": "Structured parse output (the parser `data` object); null while processing."
+    },
+    "rawText": {
+      "type": ["string", "null"],
+      "description": "Extracted plain text; available after parsing."
+    },
+    "language": {
+      "type": "string",
+      "default": "en",
+      "description": "Detected resume language (ISO 639-1)."
+    },
+    "processingTimeMs": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Parser duration in milliseconds."
+    },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "updatedAt": { "type": "string", "format": "date-time" }
+  },
+  "definitions": {
+    "parsedResume": {
+      "title": "ParsedResume",
+      "description": "The parser `data` object, best-effort structured extraction. A null/empty field does NOT prove the information is absent — cross-check against raw_text. Mirrors the parser response in resume.md §4.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "contact": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "name": { "type": ["string", "null"] },
+            "email": { "type": ["string", "null"] },
+            "phone": { "type": ["string", "null"] },
+            "location": { "type": ["string", "null"] }
+          }
+        },
+        "summary": { "type": ["string", "null"] },
+        "skills": { "type": "array", "items": { "type": "string" } },
+        "education": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "institution": { "type": ["string", "null"] },
+              "degree": { "type": ["string", "null"] },
+              "field_of_study": { "type": ["string", "null"] },
+              "dates": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "experience": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "company": { "type": ["string", "null"] },
+              "title": { "type": ["string", "null"] },
+              "dates": { "type": ["string", "null"] },
+              "description": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "projects": { "type": "array" },
+        "certifications": { "type": "array", "items": { "type": "string" } },
+        "languages": { "type": "array", "items": { "type": "string" } },
+        "publications": { "type": "array" },
+        "awards": { "type": "array" },
+        "volunteering": { "type": "array" },
+        "interests": { "type": "array" },
+        "references": { "type": "array" },
+        "additional_sections": { "type": "object" },
+        "raw_text": { "type": "string", "description": "Must equal the parser response `text`." },
+        "page_count": { "type": ["integer", "null"] },
+        "extracted": { "type": "boolean" }
+      }
+    }
+  }
+}

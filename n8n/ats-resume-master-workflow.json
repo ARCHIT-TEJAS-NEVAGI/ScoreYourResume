@@ -1,0 +1,370 @@
+{
+  "name": "AI ATS Resume Builder — Master Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ats-resume-generate",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 320],
+      "webhookId": "ats-resume-generate"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst body = input.body || input;\nconst headers = input.headers || {};\nconst expectedSecret = $env.N8N_WEBHOOK_SECRET || '';\nif (expectedSecret) {\n  const received = headers['x-webhook-secret'] || headers['X-Webhook-Secret'] || '';\n  if (received !== expectedSecret) {\n    throw new Error('Unauthorized webhook request');\n  }\n}\nreturn [{\n  json: {\n    requestId: body.requestId || '',\n    template: body.template || 'classic',\n    companyName: body.companyName || '',\n    jobTitle: body.jobTitle || '',\n    resume: body.resume,\n    jobDescription: body.jobDescription\n  }\n}];"
+      },
+      "id": "prepare-input",
+      "name": "Prepare Pipeline Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 320]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CLOUDFLARE_AI_URL }}/ai/keywords",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.CLOUDFLARE_AI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ jobDescription: $json.jobDescription }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "ai-keywords",
+      "name": "Cloudflare AI — Keyword Analyzer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 320]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CLOUDFLARE_AI_URL }}/ai/optimize",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.CLOUDFLARE_AI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ resume: $('Prepare Pipeline Input').first().json.resume, jobDescription: $('Prepare Pipeline Input').first().json.jobDescription, atsKeywords: $json }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "ai-optimize",
+      "name": "Cloudflare AI — ATS Optimizer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [920, 320]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CLOUDFLARE_AI_URL }}/ai/verify",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.CLOUDFLARE_AI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ originalResume: $('Prepare Pipeline Input').first().json.resume, optimizedResume: $json.resume, jobDescription: $('Prepare Pipeline Input').first().json.jobDescription, atsKeywords: $('Cloudflare AI — Keyword Analyzer').first().json }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "ai-verify",
+      "name": "Cloudflare AI — Verifier",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 320]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "verify-passed",
+              "leftValue": "={{ $json.passed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-verified",
+      "name": "Verification Gate",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1380, 320]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.RENDERER_URL }}/generate/html",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.RENDERER_API_KEY || '' }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ template: $('Prepare Pipeline Input').first().json.template, resume: $('Cloudflare AI — ATS Optimizer').first().json.resume }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "render-html",
+      "name": "Resume Renderer — HTML",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1620, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.RENDERER_URL }}/generate/pdf",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.RENDERER_API_KEY || '' }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ template: $('Prepare Pipeline Input').first().json.template, resume: $('Cloudflare AI — ATS Optimizer').first().json.resume }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "id": "render-pdf",
+      "name": "Resume Renderer — PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1860, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst binaryData = item.binary && item.binary.data;\nlet pdfBase64 = '';\nif (binaryData && binaryData.data) {\n  pdfBase64 = binaryData.data;\n} else if (binaryData) {\n  const buf = await this.helpers.getBinaryDataBuffer(0, 'data');\n  pdfBase64 = buf.toString('base64');\n}\nconst htmlRaw = $('Resume Renderer — HTML').first().json;\nconst html = typeof htmlRaw === 'string' ? htmlRaw : (htmlRaw.data || '');\n\nreturn [{\n  json: {\n    atsKeywords: $('Cloudflare AI — Keyword Analyzer').first().json,\n    optimized: $('Cloudflare AI — ATS Optimizer').first().json,\n    verificationReport: $('Cloudflare AI — Verifier').first().json,\n    html,\n    pdfBase64\n  }\n}];"
+      },
+      "id": "assemble-output",
+      "name": "Assemble Pipeline Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2100, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond-success",
+      "name": "Respond Success",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2320, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ atsKeywords: $('Cloudflare AI — Keyword Analyzer').first().json, optimized: $('Cloudflare AI — ATS Optimizer').first().json, verificationReport: $('Cloudflare AI — Verifier').first().json }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond-failed",
+      "name": "Respond Verification Failed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1620, 440]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare Pipeline Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Pipeline Input": {
+      "main": [
+        [
+          {
+            "node": "Cloudflare AI — Keyword Analyzer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cloudflare AI — Keyword Analyzer": {
+      "main": [
+        [
+          {
+            "node": "Cloudflare AI — ATS Optimizer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cloudflare AI — ATS Optimizer": {
+      "main": [
+        [
+          {
+            "node": "Cloudflare AI — Verifier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cloudflare AI — Verifier": {
+      "main": [
+        [
+          {
+            "node": "Verification Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verification Gate": {
+      "main": [
+        [
+          {
+            "node": "Resume Renderer — HTML",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Verification Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resume Renderer — HTML": {
+      "main": [
+        [
+          {
+            "node": "Resume Renderer — PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resume Renderer — PDF": {
+      "main": [
+        [
+          {
+            "node": "Assemble Pipeline Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assemble Pipeline Result": {
+      "main": [
+        [
+          {
+            "node": "Respond Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "versionId": "1.0.0"
+}

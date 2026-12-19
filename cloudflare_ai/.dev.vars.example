@@ -1,0 +1,20 @@
+# Copy this file to `.dev.vars` and fill in real values for local development.
+# `.dev.vars` is git-ignored and never committed.
+#
+# REQUIRED — the secret n8n will send as `X-API-Key`.
+# Generate one with:  openssl rand -hex 32
+AI_API_KEY=replace-with-a-long-random-secret
+
+# Workers AI model (optional — code falls back to the wrangler.toml default).
+AI_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast
+
+# Generation settings (optional).
+AI_TEMPERATURE=0.1
+AI_MAX_TOKENS=4096
+
+# Maximum accepted request body size in bytes (optional).
+MAX_REQUEST_BYTES=1048576
+
+# Comma-separated list of allowed browser origins. Empty = CORS disabled.
+# n8n does not need CORS; only set this if a browser will call the Worker directly.
+CORS_ORIGINS=

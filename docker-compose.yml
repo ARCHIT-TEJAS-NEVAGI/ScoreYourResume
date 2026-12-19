@@ -1,0 +1,58 @@
+services:
+  python_parser:
+    build: ./python_parser
+    ports:
+      - "8000:8000"
+    environment:
+      RESUME_LOG_TO_FILE: "false"
+      RESUME_CORS_ORIGINS: "*"
+      RESUME_API_KEY: "${PARSER_API_KEY:-}"
+
+  resume_renderer:
+    build: ./resume_renderer
+    ports:
+      - "8001:8001"
+    environment:
+      PLAYWRIGHT_NO_SANDBOX: "true"
+      SUPPORTED_TEMPLATES: "classic,modern,executive,minimal,technical"
+      RENDERER_API_KEY: "${RENDERER_API_KEY:-}"
+
+  backend:
+    build: ./backend
+    ports:
+      - "8080:8080"
+    env_file:
+      - ./backend/.env
+    environment:
+      PORT: "8080"
+      PARSER_URL: "http://python_parser:8000"
+      RENDERER_URL: "http://resume_renderer:8001"
+    depends_on:
+      - python_parser
+      - resume_renderer
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: "http://localhost:8080"
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    profiles: ["n8n"]
+    ports:
+      - "5678:5678"
+    environment:
+      CLOUDFLARE_AI_URL: "${CLOUDFLARE_AI_URL:-https://ats-resume-ai.architnevagi.workers.dev}"
+      CLOUDFLARE_AI_API_KEY: "${CLOUDFLARE_AI_API_KEY:-}"
+      RENDERER_URL: "http://resume_renderer:8001"
+      RENDERER_API_KEY: "${RENDERER_API_KEY:-}"
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+volumes:
+  n8n_data:

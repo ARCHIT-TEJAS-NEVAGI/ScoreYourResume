@@ -1,0 +1,85 @@
+{
+  "$jsonSchema": {
+    "bsonType": "object",
+    "title": "Resumes",
+    "required": ["userId", "originalFile", "originalFileName", "fileType", "fileSize", "parserResponse", "uploadedAt"],
+    "properties": {
+      "_id": {
+        "bsonType": "objectId"
+      },
+      "userId": {
+        "bsonType": "objectId",
+        "description": "Ref -> users._id"
+      },
+      "originalFile": {
+        "bsonType": "object",
+        "additionalProperties": true,
+        "required": ["storageProvider", "storageKey"],
+        "description": "Reference to the binary in object storage. Never embed the file itself.",
+        "properties": {
+          "storageProvider": {
+            "enum": ["cloudflare-r2", "s3", "gcs", "gridfs"]
+          },
+          "storageKey": {
+            "bsonType": "string"
+          },
+          "url": {
+            "bsonType": "string"
+          },
+          "checksumSha256": {
+            "bsonType": "string",
+            "minLength": 64,
+            "maxLength": 64
+          }
+        }
+      },
+      "originalFileName": {
+        "bsonType": "string",
+        "maxLength": 255
+      },
+      "fileType": {
+        "enum": ["pdf", "docx", "doc", "txt", "png", "jpg", "jpeg", "jfif", "other"],
+        "description": "Lowercase file extension as returned by the Resume Parser. 'other' is a fallback for any future extension."
+      },
+      "fileSize": {
+        "bsonType": "number",
+        "minimum": 0,
+        "description": "Size in bytes."
+      },
+      "parserResponse": {
+        "bsonType": "object",
+        "additionalProperties": true,
+        "required": ["raw"],
+        "description": "Wraps the exact response returned by the resume parser API.",
+        "properties": {
+          "provider": {
+            "bsonType": "string",
+            "maxLength": 100
+          },
+          "model": {
+            "bsonType": "string",
+            "maxLength": 100
+          },
+          "raw": {
+            "bsonType": ["object", "array"],
+            "description": "EXACT JSON returned by the parser API. Stored verbatim, never transformed."
+          },
+          "parsedAt": {
+            "bsonType": "date"
+          },
+          "processingTimeMs": {
+            "bsonType": "number",
+            "minimum": 0
+          }
+        }
+      },
+      "uploadedAt": {
+        "bsonType": "date"
+      },
+      "updatedAt": {
+        "bsonType": "date"
+      }
+    },
+    "additionalProperties": true
+  }
+}

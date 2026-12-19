@@ -1,0 +1,75 @@
+{
+  "$jsonSchema": {
+    "bsonType": "object",
+    "title": "Users",
+    "required": ["email", "name", "createdAt", "updatedAt", "lastLogin"],
+    "properties": {
+      "_id": {
+        "bsonType": "objectId"
+      },
+      "googleId": {
+        "bsonType": "string",
+        "minLength": 1,
+        "maxLength": 128,
+        "description": "Optional Google OAuth 'sub' claim. Unique per user (sparse-unique index)."
+      },
+      "authProvider": {
+        "enum": ["local", "google"],
+        "description": "Authentication provider used to create/manage this account."
+      },
+      "passwordHash": {
+        "bsonType": "string",
+        "maxLength": 512,
+        "description": "Salted password hash for local email/password auth."
+      },
+      "email": {
+        "bsonType": "string",
+        "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+        "maxLength": 320,
+        "description": "Stored lowercased. Unique."
+      },
+      "name": {
+        "bsonType": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "profilePicture": {
+        "bsonType": "string",
+        "maxLength": 2048,
+        "description": "Google profile picture URL."
+      },
+      "createdAt": {
+        "bsonType": "date"
+      },
+      "updatedAt": {
+        "bsonType": "date"
+      },
+      "lastLogin": {
+        "bsonType": "date"
+      },
+      "settings": {
+        "bsonType": "object",
+        "additionalProperties": true,
+        "description": "Per-user preferences. Owned data, kept embedded and small.",
+        "properties": {
+          "defaultTemplate": {
+            "bsonType": "string",
+            "maxLength": 50
+          },
+          "theme": {
+            "enum": ["light", "dark"]
+          },
+          "defaultAtsTarget": {
+            "bsonType": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "emailNotifications": {
+            "bsonType": "bool"
+          }
+        }
+      }
+    },
+    "additionalProperties": true
+  }
+}

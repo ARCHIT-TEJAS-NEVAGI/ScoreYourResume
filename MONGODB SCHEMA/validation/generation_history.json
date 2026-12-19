@@ -1,0 +1,77 @@
+{
+  "$jsonSchema": {
+    "bsonType": "object",
+    "title": "GenerationHistory",
+    "required": ["userId", "status", "createdAt"],
+    "properties": {
+      "_id": {
+        "bsonType": "objectId"
+      },
+      "userId": {
+        "bsonType": "objectId",
+        "description": "Ref -> users._id"
+      },
+      "resumeId": {
+        "bsonType": "objectId",
+        "description": "Ref -> resumes._id"
+      },
+      "jobDescriptionId": {
+        "bsonType": "objectId",
+        "description": "Ref -> job_descriptions._id"
+      },
+      "generatedResumeId": {
+        "bsonType": "objectId",
+        "description": "Ref -> generated_resumes._id. Absent while status is queued/processing."
+      },
+      "processingTime": {
+        "bsonType": "number",
+        "minimum": 0,
+        "description": "End-to-end generation time in milliseconds."
+      },
+      "tokensUsed": {
+        "bsonType": "object",
+        "additionalProperties": true,
+        "properties": {
+          "input": {
+            "bsonType": "number",
+            "minimum": 0
+          },
+          "output": {
+            "bsonType": "number",
+            "minimum": 0
+          },
+          "total": {
+            "bsonType": "number",
+            "minimum": 0
+          },
+          "estimatedCostUsd": {
+            "bsonType": "number",
+            "minimum": 0
+          }
+        }
+      },
+      "cloudflareModel": {
+        "bsonType": "string",
+        "maxLength": 200,
+        "description": "Cloudflare Workers AI model id used for the generation."
+      },
+      "status": {
+        "enum": ["queued", "processing", "completed", "failed", "partial"]
+      },
+      "error": {
+        "bsonType": "object",
+        "additionalProperties": true,
+        "description": "Optional. Populated when status is failed or partial."
+      },
+      "requestId": {
+        "bsonType": "string",
+        "description": "Optional. Correlation/trace id for observability."
+      },
+      "createdAt": {
+        "bsonType": "date",
+        "description": "Also carries the TTL index for retention."
+      }
+    },
+    "additionalProperties": true
+  }
+}

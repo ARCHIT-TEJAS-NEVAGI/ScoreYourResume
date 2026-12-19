@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.env
+.dev.vars
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.wrangler/
+.claude/
+.vscode/
+*.log
+.pytest_cache/
+.ruff_cache/
+*.tsbuildinfo
+example.py

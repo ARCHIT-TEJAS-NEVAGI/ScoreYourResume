@@ -1,0 +1,196 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://api.atsresumegen.com/schemas/optimized-resume.schema.json",
+  "title": "OptimizedResume",
+  "description": "The AI-generated, ATS-optimized resume. Produced by Cloudflare Workers AI (ATS Optimizer prompt, prompts/ats/ats_optimizer.md). The `resume` object is passed DIRECTLY to the Resume Renderer as POST /generate/html|pdf {template, resume} with no transformation, and stored verbatim in the MongoDB 'generated_resumes' collection (generated_resumes.optimizedResumeJson). The `atsAnalysis` object feeds keywordMatch + atsScore storage.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["resume", "atsAnalysis"],
+  "properties": {
+    "resume": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contact"],
+      "properties": {
+        "contact": { "$ref": "#/definitions/contact" },
+        "summary": { "type": ["string", "null"], "description": "Tailored professional summary." },
+        "skills": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Role-relevant skills; JD-critical skills sorted first."
+        },
+        "experience": { "type": "array", "items": { "$ref": "#/definitions/entry" } },
+        "projects": { "type": "array", "items": { "$ref": "#/definitions/project" } },
+        "education": { "type": "array", "items": { "$ref": "#/definitions/education" } },
+        "certifications": { "type": "array", "items": { "$ref": "#/definitions/certification" } },
+        "languages": { "type": "array", "items": { "$ref": "#/definitions/language" } },
+        "awards": { "type": "array", "items": { "$ref": "#/definitions/award" } },
+        "volunteer": { "type": "array", "items": { "$ref": "#/definitions/volunteer" } },
+        "publications": { "type": "array", "items": { "$ref": "#/definitions/publication" } },
+        "additional_sections": { "type": "array", "items": { "$ref": "#/definitions/additionalSection" } }
+      }
+    },
+    "atsAnalysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["overallScore"],
+      "properties": {
+        "overallScore": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "matchedKeywords": { "type": "array", "items": { "type": "string" } },
+        "missingKeywords": { "type": "array", "items": { "type": "string" } },
+        "strengths": { "type": "array", "items": { "type": "string" } },
+        "improvements": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  },
+  "definitions": {
+    "contact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "title": { "type": ["string", "null"] },
+        "email": { "type": ["string", "null"], "format": "email" },
+        "phone": { "type": ["string", "null"] },
+        "location": { "type": ["string", "null"] },
+        "website": { "type": ["string", "null"] },
+        "linkedin": { "type": ["string", "null"] },
+        "github": { "type": ["string", "null"] },
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "label": { "type": ["string", "null"] },
+              "url": { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
+    },
+    "dateRange": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "start": { "type": ["string", "null"] },
+        "end": { "type": ["string", "null"] },
+        "current": { "type": "boolean", "default": false }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": ["string", "null"] },
+        "company": { "type": ["string", "null"] },
+        "location": { "type": ["string", "null"] },
+        "start": { "type": ["string", "null"] },
+        "end": { "type": ["string", "null"] },
+        "current": { "type": "boolean", "default": false },
+        "date_range": { "oneOf": [{ "type": "null" }, { "$ref": "#/definitions/dateRange" }], "description": "MUST be null or an object {start,end,current} — never a string." },
+        "description": { "type": ["string", "null"] },
+        "bullets": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "volunteer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "organization": { "type": ["string", "null"] },
+        "title": { "type": ["string", "null"] },
+        "location": { "type": ["string", "null"] },
+        "start": { "type": ["string", "null"] },
+        "end": { "type": ["string", "null"] },
+        "current": { "type": "boolean", "default": false },
+        "date_range": { "oneOf": [{ "type": "null" }, { "$ref": "#/definitions/dateRange" }] },
+        "description": { "type": ["string", "null"] },
+        "bullets": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": ["string", "null"] },
+        "role": { "type": ["string", "null"] },
+        "url": { "type": ["string", "null"] },
+        "technologies": { "type": "array", "items": { "type": "string" } },
+        "start": { "type": ["string", "null"] },
+        "end": { "type": ["string", "null"] },
+        "current": { "type": "boolean", "default": false },
+        "date_range": { "oneOf": [{ "type": "null" }, { "$ref": "#/definitions/dateRange" }] },
+        "description": { "type": ["string", "null"] },
+        "bullets": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "education": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "institution": { "type": ["string", "null"] },
+        "degree": { "type": ["string", "null"] },
+        "field": { "type": ["string", "null"] },
+        "location": { "type": ["string", "null"] },
+        "gpa": { "type": ["string", "null"] },
+        "start": { "type": ["string", "null"] },
+        "end": { "type": ["string", "null"] },
+        "current": { "type": "boolean", "default": false },
+        "date_range": { "oneOf": [{ "type": "null" }, { "$ref": "#/definitions/dateRange" }] },
+        "description": { "type": ["string", "null"] },
+        "bullets": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "certification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": ["string", "null"] },
+        "issuer": { "type": ["string", "null"] },
+        "date": { "type": ["string", "null"] },
+        "url": { "type": ["string", "null"] }
+      }
+    },
+    "language": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": ["string", "null"] },
+        "proficiency": { "type": ["string", "null"] }
+      }
+    },
+    "award": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": ["string", "null"] },
+        "issuer": { "type": ["string", "null"] },
+        "date": { "type": ["string", "null"] },
+        "description": { "type": ["string", "null"] }
+      }
+    },
+    "publication": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": ["string", "null"] },
+        "venue": { "type": ["string", "null"] },
+        "authors": { "type": "array", "items": { "type": "string" } },
+        "date": { "type": ["string", "null"] },
+        "url": { "type": ["string", "null"] },
+        "description": { "type": ["string", "null"] }
+      }
+    },
+    "additionalSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "items": { "type": "array", "items": { "type": "string" } },
+        "description": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

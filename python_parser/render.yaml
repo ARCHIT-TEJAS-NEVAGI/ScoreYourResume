@@ -1,0 +1,46 @@
+# Render Blueprint — declarative infrastructure-as-code (native Python, no Docker).
+# Docs: https://render.com/docs/yaml-spec
+#
+# Deploy with: push this repo to GitHub, then "New -> Blueprint" on Render and
+# select the repository. Render provisions a native Python service directly from
+# this repo — there is no Dockerfile and no container runtime.
+services:
+  - type: web
+    name: resume-parser-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    # `repo` is optional and omitted on purpose: Render's Blueprint spec
+    # defaults it to the repository that contains this render.yaml file, so
+    # there is no placeholder to replace when the code is pushed to GitHub.
+    envVars:
+      - key: RESUME_MAX_SIZE_MB
+        value: "10"
+      # MUST be pinned to the real frontend origin in production, e.g.
+      # https://your-app.lovable.app
+      - key: RESUME_CORS_ORIGINS
+        value: "*"
+      - key: RESUME_LOG_LEVEL
+        value: INFO
+      # Log to stdout only on Render (ephemeral disk, no persistence).
+      - key: RESUME_LOG_TO_FILE
+        value: "false"
+      - key: RESUME_OCR_ENABLED
+        value: "true"
+      # OCR scanned/image-only PDF pages so their content is not lost.
+      - key: RESUME_PDF_OCR_FALLBACK
+        value: "true"
+      - key: RESUME_RATE_LIMIT_ENABLED
+        value: "true"
+      - key: RESUME_RATE_LIMIT_MAX_REQUESTS
+        value: "60"
+      - key: RESUME_RATE_LIMIT_WINDOW_SECONDS
+        value: "60"
+      - key: RESUME_MAX_UNCOMPRESSED_MB
+        value: "100"
+      # Set this to a strong random value to protect /parse from anonymous
+      # callers; the n8n HTTP Request node then sends `X-API-Key: <key>`.
+      - key: RESUME_API_KEY
+        sync: false

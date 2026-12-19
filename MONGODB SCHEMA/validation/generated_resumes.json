@@ -1,0 +1,94 @@
+{
+  "$jsonSchema": {
+    "bsonType": "object",
+    "title": "GeneratedResumes",
+    "required": ["userId", "resumeId", "jobDescriptionId", "companyName", "jobTitle", "template", "atsScore", "optimizedResumeJson", "generatedAt"],
+    "properties": {
+      "_id": {
+        "bsonType": "objectId"
+      },
+      "userId": {
+        "bsonType": "objectId",
+        "description": "Ref -> users._id"
+      },
+      "resumeId": {
+        "bsonType": "objectId",
+        "description": "Ref -> resumes._id (source resume that was optimized)."
+      },
+      "jobDescriptionId": {
+        "bsonType": "objectId",
+        "description": "Ref -> job_descriptions._id (target JD)."
+      },
+      "companyName": {
+        "bsonType": "string",
+        "maxLength": 200
+      },
+      "jobTitle": {
+        "bsonType": "string",
+        "maxLength": 200
+      },
+      "template": {
+        "enum": ["classic", "modern", "executive", "minimal", "technical"],
+        "description": "Render template id. Must match the Resume Renderer's supported templates."
+      },
+      "atsScore": {
+        "bsonType": "number",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "keywordMatch": {
+        "bsonType": "object",
+        "additionalProperties": true,
+        "properties": {
+          "score": {
+            "bsonType": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "matchedKeywords": {
+            "bsonType": "array",
+            "items": {
+              "bsonType": "string"
+            }
+          },
+          "missingKeywords": {
+            "bsonType": "array",
+            "items": {
+              "bsonType": "string"
+            }
+          }
+        }
+      },
+      "optimizedResumeJson": {
+        "bsonType": "object",
+        "description": "EXACT JSON returned by the ATS Optimizer. Stored verbatim."
+      },
+      "html": {
+        "bsonType": "string",
+        "description": "Rendered resume HTML. Realistic size 50-200 KB; keep embedded. Move to GridFS/object storage only if it pushes the document toward the 16 MB limit."
+      },
+      "pdfUrl": {
+        "bsonType": "string",
+        "description": "URL of the generated PDF in object storage. Binary never lives in MongoDB."
+      },
+      "verificationReport": {
+        "bsonType": "object",
+        "additionalProperties": true,
+        "description": "Wraps the exact JSON returned by the Verification AI.",
+        "properties": {
+          "status": {
+            "enum": ["passed", "failed", "review"]
+          },
+          "raw": {
+            "bsonType": ["object", "array"],
+            "description": "EXACT JSON returned by the Verification AI. Stored verbatim."
+          }
+        }
+      },
+      "generatedAt": {
+        "bsonType": "date"
+      }
+    },
+    "additionalProperties": true
+  }
+}

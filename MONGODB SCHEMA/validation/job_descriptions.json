@@ -1,0 +1,81 @@
+{
+  "$jsonSchema": {
+    "bsonType": "object",
+    "title": "JobDescriptions",
+    "required": ["userId", "jobDescriptionText", "parserResponse", "uploadedAt"],
+    "properties": {
+      "_id": {
+        "bsonType": "objectId"
+      },
+      "userId": {
+        "bsonType": "objectId",
+        "description": "Ref -> users._id"
+      },
+      "originalFile": {
+        "bsonType": "object",
+        "additionalProperties": true,
+        "required": ["storageProvider", "storageKey"],
+        "description": "Optional. Present when the JD was uploaded as a file instead of pasted as text.",
+        "properties": {
+          "storageProvider": {
+            "enum": ["cloudflare-r2", "s3", "gcs", "gridfs"]
+          },
+          "storageKey": {
+            "bsonType": "string"
+          },
+          "url": {
+            "bsonType": "string"
+          },
+          "checksumSha256": {
+            "bsonType": "string",
+            "minLength": 64,
+            "maxLength": 64
+          }
+        }
+      },
+      "originalFileName": {
+        "bsonType": "string",
+        "maxLength": 255
+      },
+      "jobDescriptionText": {
+        "bsonType": "string",
+        "minLength": 1,
+        "description": "Full raw text of the job description (pasted or extracted)."
+      },
+      "parserResponse": {
+        "bsonType": "object",
+        "additionalProperties": true,
+        "required": ["raw"],
+        "description": "Wraps the exact response returned by the JD parser API.",
+        "properties": {
+          "provider": {
+            "bsonType": "string",
+            "maxLength": 100
+          },
+          "model": {
+            "bsonType": "string",
+            "maxLength": 100
+          },
+          "raw": {
+            "bsonType": ["object", "array"],
+            "description": "EXACT JSON returned by the parser API. Stored verbatim, never transformed."
+          },
+          "parsedAt": {
+            "bsonType": "date"
+          },
+          "processingTimeMs": {
+            "bsonType": "number",
+            "minimum": 0
+          }
+        }
+      },
+      "uploadedAt": {
+        "bsonType": "date"
+      },
+      "updatedAt": {
+        "bsonType": "date"
+      }
+    },
+    "additionalProperties": true
+  }
+}

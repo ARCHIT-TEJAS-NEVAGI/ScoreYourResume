@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ sender_name }} — Cover Letter</title>
+  <style>
+    {{ font_faces }}
+    {{ base_css }}
+
+    .letter-header {
+      border-bottom: 1.5px solid var(--ink);
+      padding-bottom: 3mm;
+      margin-bottom: 7mm;
+    }
+    .letter-meta {
+      margin-bottom: 6mm;
+      color: var(--muted);
+      font-size: 10pt;
+    }
+    .letter-body p {
+      margin-bottom: 4mm;
+      line-height: 1.6;
+    }
+    .letter-closing {
+      margin-top: 7mm;
+    }
+    .letter-signature {
+      margin-top: 4mm;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="letter-header">
+      <h1 class="resume-name">{{ sender_name }}</h1>
+      {% if contact_line %}<p class="contact-line">{{ contact_line }}</p>{% endif %}
+    </header>
+
+    <div class="letter-meta">
+      <p>{{ date_str }}</p>
+      <p><strong>{{ company_name }}</strong> — {{ job_title }}</p>
+      <p>Dear {{ recipient_name }},</p>
+    </div>
+
+    <div class="letter-body">
+      {% for paragraph in paragraphs %}
+      <p>{{ paragraph }}</p>
+      {% endfor %}
+    </div>
+
+    <div class="letter-closing">
+      <p>{{ closing }}</p>
+      <p class="letter-signature">{{ sender_name }}</p>
+    </div>
+  </main>
+</body>
+</html>

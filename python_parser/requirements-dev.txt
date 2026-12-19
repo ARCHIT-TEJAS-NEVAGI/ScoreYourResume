@@ -1,0 +1,11 @@
+# Development/test dependencies. Installs the full runtime set first.
+-r requirements.txt
+
+pytest>=8.0
+# Starlette's TestClient now uses httpx2 instead of httpx.
+httpx2>=2.0
+reportlab>=4.0
+# Generating encrypted/corrupted PDF fixtures in the test suite.
+pypdf>=5.0
+# Linting.
+ruff>=0.5

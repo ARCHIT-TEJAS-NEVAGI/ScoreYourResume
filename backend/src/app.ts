@@ -1,0 +1,93 @@
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import rateLimit from 'express-rate-limit';
+import helmet from 'helmet';
+import multer from 'multer';
+import type { Config } from './config.js';
+import type { MongoStore } from './db/mongo.js';
+import { AppError, Errors } from './errors.js';
+import { requestContext } from './middleware/requestContext.js';
+import { createAnalyticsRouter } from './routes/analytics.js';
+import { createAuthRouter } from './routes/auth.js';
+import { createGenerationRouter } from './routes/generation.js';
+import { createJobDescriptionsRouter } from './routes/jobDescriptions.js';
+import { createResumesRouter } from './routes/resumes.js';
+
+export function createApp(config: Config, store: MongoStore) {
+  const app = express();
+  app.set('trust proxy', 1);
+
+  app.use(helmet());
+  app.use(
+    cors({
+      origin: config.corsOrigins.length > 0 ? config.corsOrigins : true,
+      credentials: true,
+    }),
+  );
+  app.use(cookieParser());
+  app.use(express.json({ limit: '2mb' }));
+  app.use(requestContext);
+
+  app.use(
+    '/api',
+    rateLimit({
+      windowMs: 60 * 1000,
+      max: 120,
+      standardHeaders: true,
+      legacyHeaders: false,
+      handler: (_req, res) => {
+        res
+          .status(429)
+          .json(new AppError(429, 'RATE_LIMITED', 'Too many requests. Please slow down.').toEnvelope());
+      },
+    }),
+  );
+
+  app.get('/health', async (_req, res) => {
+    let mongoOk = false;
+    try {
+      await store.db.command({ ping: 1 });
+      mongoOk = true;
+    } catch {
+      mongoOk = false;
+    }
+    res.status(mongoOk ? 200 : 503).json({
+      status: mongoOk ? 'ok' : 'degraded',
+      service: 'ats-resume-backend',
+      version: '1.0.0',
+      orchestratorMode: config.orchestratorMode,
+      aiMockMode: config.aiMockMode,
+      mongodb: mongoOk ? 'connected' : 'disconnected',
+    });
+  });
+
+  app.use('/api/auth', createAuthRouter(config, store));
+  app.use('/api/analytics', createAnalyticsRouter(config, store));
+  app.use('/api/resume', createResumesRouter(config, store));
+  app.use('/api/job-description', createJobDescriptionsRouter(config, store));
+  app.use('/api', createGenerationRouter(config, store));
+
+  app.use((_req, _res, next) => {
+    next(Errors.notFound('NOT_FOUND', 'Endpoint not found.'));
+  });
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof AppError) {
+      res.status(err.status).json(err.toEnvelope());
+      return;
+    }
+    if (err instanceof multer.MulterError) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        res.status(413).json(Errors.payloadTooLarge('Uploaded file exceeds maximum allowed size.').toEnvelope());
+        return;
+      }
+      res.status(400).json(Errors.invalidRequest(err.message).toEnvelope());
+      return;
+    }
+    console.error('[backend] Unhandled error:', err);
+    res.status(500).json(Errors.internal().toEnvelope());
+  });
+
+  return app;
+}

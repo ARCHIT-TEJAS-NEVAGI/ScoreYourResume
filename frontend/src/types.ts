@@ -1,0 +1,200 @@
+export type TemplateKey = 'classic' | 'modern' | 'executive' | 'minimal' | 'technical';
+export type DensityKey = 'compact' | 'standard' | 'comfortable';
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  picture?: string;
+  plan: 'free' | 'pro';
+  createdAt: string;
+}
+
+export interface ResumeItem {
+  id: string;
+  userId: string;
+  fileName: string;
+  fileType: string;
+  fileSize: number;
+  status: string;
+  parsedData?: Record<string, unknown> | null;
+  rawText?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KeywordMatchEntry {
+  keyword: string;
+  found: boolean;
+  required: boolean;
+  importance: 'critical' | 'preferred' | 'nice-to-have';
+  score: number;
+}
+
+export interface GenerationSummaryResponse {
+  success: true;
+  generationId?: string;
+  resumeId: string;
+  generatedResumeId: string;
+  downloadUrl: string;
+  atsScore: number;
+  summary: string;
+  keywordMatch: KeywordMatchEntry[];
+  processingTime: string;
+  generatedAt: string;
+}
+
+export interface VerificationReport {
+  status: 'passed' | 'failed' | 'review';
+  raw: {
+    passed: boolean;
+    overallScore?: number;
+    truthfulnessScore?: number;
+    atsComplianceScore?: number;
+    informationRetentionScore?: number;
+    hallucinations?: unknown[];
+    removedInformation?: unknown[];
+    unsupportedKeywords?: unknown[];
+    keywordStuffing?: unknown[];
+    warnings?: string[];
+    recommendations?: string[];
+  };
+}
+
+export interface SectionKeywordGroup {
+  section: 'summary' | 'skills' | 'experience' | 'projects';
+  label: string;
+  description: string;
+  suggestedKeywords: string[];
+}
+
+export interface ImprovementSuggestionItem {
+  id: string;
+  category: 'keywords' | 'impact' | 'structure' | 'summary';
+  section: 'summary' | 'skills' | 'experience' | 'projects' | 'general';
+  title: string;
+  rationale: string;
+  actionDirective: string;
+  priority: 'high' | 'medium';
+}
+
+export interface ImprovementPlan {
+  highLevelKeywordsBySection: SectionKeywordGroup[];
+  suggestions: ImprovementSuggestionItem[];
+  recommendedActionVerbs: string[];
+}
+
+export interface ScoreBreakdown {
+  keywordScore: number;
+  formattingScore: number;
+  completenessScore: number;
+  lengthScore: number;
+  actionVerbsScore: number;
+}
+
+export interface ResumeDiff {
+  summary: {
+    before: string;
+    after: string;
+    changed: boolean;
+  };
+  skills: {
+    before: string[];
+    after: string[];
+    added: string[];
+    retained: string[];
+  };
+  experience: Array<{
+    role: string;
+    company: string;
+    originalBullets: string[];
+    optimizedBullets: string[];
+    addedKeywords: string[];
+  }>;
+}
+
+export interface CoverLetterData {
+  subjectLine: string;
+  recipientName: string;
+  paragraphs: string[];
+  recruiterOutreachMessage: string;
+  closing: string;
+  html?: string;
+  pdfBase64?: string;
+}
+
+export interface GeneratedResumeDetail {
+  id: string;
+  companyName: string;
+  jobTitle: string;
+  template: TemplateKey;
+  density?: DensityKey;
+  pageCount?: number;
+  wordCount?: number;
+  atsScore: number;
+  scoreBreakdown?: ScoreBreakdown;
+  resumeDiff?: ResumeDiff | null;
+  coverLetter?: CoverLetterData | null;
+  previousAtsScore?: number | null;
+  parentGeneratedResumeId?: string | null;
+  appliedImprovements?: string[];
+  appliedKeywords?: string[];
+  improvementPlan?: ImprovementPlan;
+  keywordMatch: {
+    score: number;
+    matchedKeywords: string[];
+    missingKeywords: string[];
+  } | null;
+  keywordDetails: KeywordMatchEntry[];
+  optimizedResumeJson: {
+    resume: Record<string, unknown>;
+    atsAnalysis: {
+      overallScore: number;
+      matchedKeywords: string[];
+      missingKeywords: string[];
+      strengths: string[];
+      improvements: string[];
+    };
+  };
+  html: string;
+  verificationReport: VerificationReport | null;
+  downloadUrl: string;
+  generatedAt: string;
+}
+
+export interface GenerationHistoryItem {
+  id: string;
+  status: 'queued' | 'processing' | 'completed' | 'failed' | 'partial';
+  processingTime: string | null;
+  tokensUsed?: {
+    input: number;
+    output: number;
+    total: number;
+    estimatedCostUsd: number;
+  } | null;
+  cloudflareModel: string | null;
+  generatedResumeId: string | null;
+  companyName: string | null;
+  jobTitle: string | null;
+  template: TemplateKey | null;
+  atsScore: number | null;
+  pageCount?: number | null;
+  downloadUrl: string | null;
+  error: { code?: string; message?: string; details?: unknown[] } | null;
+  createdAt: string;
+}
+
+export interface AnalyticsSummary {
+  uploadedResumes: number;
+  generatedResumes: number;
+  totalRuns: number;
+  completedRuns: number;
+  failedRuns: number;
+  averageAtsScore: number;
+  bestAtsScore: number;
+  averageScoreLift: number;
+  averageProcessingSeconds: number;
+  totalTokens: number;
+  totalEstimatedCostUsd: number;
+  templateCounts: Record<string, number>;
+}

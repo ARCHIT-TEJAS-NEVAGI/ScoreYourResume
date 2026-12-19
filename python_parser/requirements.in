@@ -1,0 +1,22 @@
+# Temporary install manifest — pinned requirements.txt is generated from
+# this with `pip freeze` so every transitive dependency is locked too.
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic
+pydantic-settings
+pdfplumber
+# Renders PDF pages to images for the scanned-PDF OCR fallback, and provides a
+# tolerant text layer for pages pdfplumber cannot open.
+PyMuPDF
+python-docx
+mammoth
+rapidocr
+# rapidocr >= 3 uses onnxruntime as its default inference backend, but treats
+# it as an optional dependency — it must be declared explicitly.
+onnxruntime
+Pillow
+numpy
+# TXT encoding detection fallback.
+charset_normalizer
+loguru

@@ -1,0 +1,28 @@
+# Cloudflare Workers configuration for the ATS Resume AI execution layer.
+#
+# Secrets (never committed) — set with `wrangler secret put <NAME>`:
+#   AI_API_KEY      API key n8n must send as `X-API-Key`.  REQUIRED.
+#
+# Variables (safe to commit — overridable per environment via `wrangler secret put`,
+# since secrets take precedence over [vars] with the same name):
+#   AI_MODEL         Workers AI model id.            Default set here + in code.
+#   AI_TEMPERATURE   Low = deterministic JSON output. Default 0.1.
+#   AI_MAX_TOKENS    Max output tokens per call.     Default 4096.
+#   MAX_REQUEST_BYTES Max accepted request body size. Default 1048576 (1 MiB).
+#   CORS_ORIGINS     Comma-separated allowlist. Empty = CORS disabled (n8n default).
+
+name = "ats-resume-ai"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+# Cloudflare Workers AI binding — code uses env.AI.run(model, ...)
+[ai]
+binding = "AI"
+type = "ai"
+
+[vars]
+AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+AI_TEMPERATURE = "0.1"
+AI_MAX_TOKENS = "4096"
+MAX_REQUEST_BYTES = "1048576"
+CORS_ORIGINS = ""

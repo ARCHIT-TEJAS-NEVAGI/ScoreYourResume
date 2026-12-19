@@ -1,0 +1,80 @@
+services:
+  - type: web
+    name: ats-resume-backend
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "8080"
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB
+        value: score_your_resume
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: ORCHESTRATOR_MODE
+        value: direct
+      - key: PARSER_URL
+        sync: false
+      - key: PARSER_API_KEY
+        sync: false
+      - key: CLOUDFLARE_AI_URL
+        value: https://ats-resume-ai.architnevagi.workers.dev
+      - key: CLOUDFLARE_AI_API_KEY
+        sync: false
+      - key: RENDERER_URL
+        sync: false
+      - key: RENDERER_API_KEY
+        sync: false
+      - key: AI_MOCK_MODE
+        value: "false"
+
+  - type: web
+    name: resume-parser-api
+    runtime: python
+    rootDir: python_parser
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    envVars:
+      - key: RESUME_LOG_TO_FILE
+        value: "false"
+      - key: RESUME_CORS_ORIGINS
+        value: "*"
+      - key: RESUME_OCR_ENABLED
+        value: "true"
+      - key: RESUME_PDF_OCR_FALLBACK
+        value: "true"
+      - key: RESUME_API_KEY
+        sync: false
+
+  - type: web
+    name: resume-renderer
+    runtime: python
+    rootDir: resume_renderer
+    plan: free
+    buildCommand: pip install -r requirements.txt && playwright install --with-deps chromium
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.0
+      - key: PLAYWRIGHT_NO_SANDBOX
+        value: "true"
+      - key: SUPPORTED_TEMPLATES
+        value: classic,modern,executive,minimal,technical
+      - key: RENDERER_API_KEY
+        sync: false

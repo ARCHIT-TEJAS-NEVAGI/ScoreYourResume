@@ -1,0 +1,60 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://api.atsresumegen.com/schemas/error.schema.json",
+  "title": "ApiError",
+  "description": "The single standard error envelope used by every endpoint. See errors.md for the full code taxonomy.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["success", "error"],
+  "properties": {
+    "success": {
+      "const": false,
+      "description": "Always false for an error response."
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message", "details"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "examples": ["VALIDATION_ERROR", "RESUME_NOT_FOUND", "RATE_LIMITED"],
+          "description": "Machine-readable error code (see errors.md taxonomy)."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Human-readable, localization-safe message. Never contains secrets or stack traces."
+        },
+        "details": {
+          "type": "array",
+          "description": "Field-level diagnostics. Always an array; empty when none.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["field", "message"],
+            "properties": {
+              "field": {
+                "type": "string",
+                "description": "Dot-path to the offending field, e.g. 'jobDescriptionText' or 'keywordMatch[0].keyword'."
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Why the value was rejected."
+              },
+              "code": {
+                "type": "string",
+                "description": "Optional narrow code, e.g. 'REQUIRED', 'INVALID_FORMAT', 'TOO_LARGE'."
+              },
+              "value": {
+                "description": "The rejected value; omitted/null when sensitive."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

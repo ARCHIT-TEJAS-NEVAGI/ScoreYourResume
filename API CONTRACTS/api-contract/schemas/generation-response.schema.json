@@ -1,0 +1,99 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://api.atsresumegen.com/schemas/generation-response.schema.json",
+  "title": "GenerationResponse",
+  "description": "The canonical success response of POST /api/resume/generate.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "success",
+    "resumeId",
+    "generatedResumeId",
+    "downloadUrl",
+    "atsScore",
+    "summary",
+    "keywordMatch",
+    "processingTime",
+    "generatedAt"
+  ],
+  "properties": {
+    "success": {
+      "const": true,
+      "description": "Always true for a successful generation."
+    },
+    "resumeId": {
+      "type": "string",
+      "pattern": "^(res_[a-z0-9]{16,})?$",
+      "description": "Source resume ID used, or empty string when none was supplied."
+    },
+    "generatedResumeId": {
+      "type": "string",
+      "pattern": "^gr_[a-z0-9]{16,}$",
+      "description": "ID of the generated resume (used for download and delete)."
+    },
+    "downloadUrl": {
+      "type": "string",
+      "format": "uri",
+      "description": "Absolute URL for GET /api/resume/download/{generatedResumeId}."
+    },
+    "atsScore": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Overall ATS compatibility score (generation.md, section 5)."
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Natural-language summary of the optimization."
+    },
+    "keywordMatch": {
+      "type": "array",
+      "maxItems": 50,
+      "items": { "$ref": "#/definitions/keywordMatch" }
+    },
+    "processingTime": {
+      "type": "string",
+      "pattern": "^\\d+(\\.\\d+)?s$",
+      "examples": ["24.8s"],
+      "description": "Human-readable pipeline duration."
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO 8601 UTC completion time."
+    }
+  },
+  "definitions": {
+    "keywordMatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["keyword", "found", "required", "importance", "score"],
+      "properties": {
+        "keyword": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Normalized keyword from the job description."
+        },
+        "found": {
+          "type": "boolean",
+          "description": "Whether the optimized resume contains the keyword."
+        },
+        "required": {
+          "type": "boolean",
+          "description": "Whether the JD listed the keyword as a must-have."
+        },
+        "importance": {
+          "enum": ["critical", "preferred", "nice-to-have"],
+          "description": "JD importance weighting."
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "0.0-1.0 match confidence for this keyword."
+        }
+      }
+    }
+  }
+}

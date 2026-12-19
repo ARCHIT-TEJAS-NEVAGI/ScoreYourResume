@@ -1,0 +1,120 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://api.atsresumegen.com/schemas/job-description.schema.json",
+  "title": "JobDescription",
+  "description": "A parsed job description document. Stored in the MongoDB 'job_descriptions' collection and returned by the JD Parser API (/parse/job-description).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "userId", "source", "rawText", "parsed", "createdAt"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^jd_[a-z0-9]{16,}$",
+      "description": "Job description identifier."
+    },
+    "userId": {
+      "type": "string",
+      "pattern": "^user_[a-z0-9]{16,}$",
+      "description": "Owning user identifier."
+    },
+    "source": {
+      "enum": ["text", "file"],
+      "description": "How the JD was supplied."
+    },
+    "fileName": {
+      "type": ["string", "null"],
+      "maxLength": 255,
+      "description": "File name when source is 'file'."
+    },
+    "fileType": {
+      "enum": [
+        "application/pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "text/plain"
+      ],
+      "description": "MIME type when source is 'file'."
+    },
+    "rawText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50000,
+      "description": "Full JD text."
+    },
+    "parsed": { "$ref": "#/definitions/parsedJobDescription" },
+    "language": {
+      "type": "string",
+      "default": "en",
+      "description": "Detected JD language (ISO 639-1)."
+    },
+    "createdAt": { "type": "string", "format": "date-time" }
+  },
+  "definitions": {
+    "parsedJobDescription": {
+      "title": "ParsedJobDescription",
+      "description": "Structured JD produced by the JD Parser API. Nullable leaf fields are permitted when the JD is sparse.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "keywords", "requirements", "responsibilities", "skills", "mustHave", "niceToHave"],
+      "properties": {
+        "title": { "type": ["string", "null"], "description": "Normalized job title." },
+        "company": { "type": ["string", "null"] },
+        "location": { "type": ["string", "null"] },
+        "employmentType": {
+          "type": ["string", "null"],
+          "enum": ["full-time", "part-time", "contract", "internship", null]
+        },
+        "experienceLevel": {
+          "type": ["string", "null"],
+          "enum": ["entry", "mid", "senior", "lead", "executive", null]
+        },
+        "salaryRange": { "type": ["string", "null"] },
+        "summary": { "type": ["string", "null"] },
+        "responsibilities": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "requirements": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "skills": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/jdSkill" }
+        },
+        "keywords": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true,
+          "description": "Normalized (lowercase) extraction keywords used for matching."
+        },
+        "mustHave": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Explicitly mandatory requirements."
+        },
+        "niceToHave": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "educationRequired": { "type": ["string", "null"] },
+        "hardRequirements": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Count of strict (non-negotiable) requirements."
+        }
+      }
+    },
+    "jdSkill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "importance"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "importance": {
+          "enum": ["critical", "preferred", "nice-to-have"],
+          "description": "Weighting used by ATS scoring."
+        }
+      }
+    }
+  }
+}
