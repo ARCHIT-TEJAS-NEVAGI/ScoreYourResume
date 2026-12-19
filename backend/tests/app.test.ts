@@ -57,6 +57,20 @@ function makeFakeStore() {
     }
     for (const [k, v] of Object.entries(filter)) {
       const val = doc[k];
+      if (v && typeof v === 'object' && !(v instanceof ObjectId) && !(v instanceof Date)) {
+        const cond = v as Record<string, unknown>;
+        if (Array.isArray(cond.$in)) {
+          const hit = cond.$in.some((item) =>
+            item instanceof ObjectId && val instanceof ObjectId ? item.equals(val) : item === val,
+          );
+          if (!hit) return false;
+          continue;
+        }
+        if (cond.$gte instanceof Date) {
+          if (!(val instanceof Date) || val.getTime() < cond.$gte.getTime()) return false;
+          continue;
+        }
+      }
       if (v instanceof ObjectId && val instanceof ObjectId) {
         if (!v.equals(val)) return false;
       } else if (val !== v) {
@@ -371,8 +385,168 @@ describe('backend HTTP API', () => {
         .get('/api/analytics/summary')
         .set('Authorization', `Bearer ${token}`);
       expect(analytics.status).toBe(200);
-      expect(analytics.body.analytics.generatedResumes).toBeGreaterThanOrEqual(2);
+      expect(analytics.body.analytics.generatedResumes).toBe(0);
+
+      const demoHistory = await request(app)
+        .get('/api/generation/history')
+        .set('Authorization', `Bearer ${token}`);
+      expect(demoHistory.status).toBe(200);
+      expect(demoHistory.body.data).toEqual([]);
+      expect(demoHistory.body.demoNotice).toBeTruthy();
+
+      const demoResumes = await request(app)
+        .get('/api/resume/history')
+        .set('Authorization', `Bearer ${token}`);
+      expect(demoResumes.status).toBe(200);
+      expect(demoResumes.body.data).toEqual([]);
+
+      const blockedReuse = await request(app)
+        .post('/api/resume/generate')
+        .set('Authorization', `Bearer ${token}`)
+        .field('resumeId', gen.body.resumeId)
+        .field('companyName', 'Acme')
+        .field('jobTitle', 'Senior Backend Engineer')
+        .field('jobDescriptionText', 'Hiring Senior Backend Engineer with Python, Node.js, MongoDB, Docker.');
+      expect(blockedReuse.status).toBe(403);
+      expect(blockedReuse.body.error.code).toBe('DEMO_HISTORY_DISABLED');
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('enforces 1 concurrent generation on demo account and isolates real user histories', async () => {
+    const { store } = makeFakeStore();
+    const app = createApp(makeTestConfig({ aiMockMode: true }), store);
+
+    const demo = await request(app).post('/api/auth/demo');
+    expect(demo.body.user.isDemo).toBe(true);
+    const demoToken = demo.body.accessToken as string;
+
+    const userA = await request(app).post('/api/auth/register').send({
+      name: 'User A',
+      email: 'usera@example.com',
+      password: 'password123',
+    });
+    expect(userA.body.user.isDemo).toBe(false);
+    const tokenA = userA.body.accessToken as string;
+
+    const userB = await request(app).post('/api/auth/register').send({
+      name: 'User B',
+      email: 'userb@example.com',
+      password: 'password123',
+    });
+    const tokenB = userB.body.accessToken as string;
+
+    let markFirstParseStarted!: () => void;
+    const firstParseStarted = new Promise<void>((resolve) => {
+      markFirstParseStarted = resolve;
+    });
+    let releaseFirstParse!: () => void;
+    const firstParseGate = new Promise<void>((resolve) => {
+      releaseFirstParse = resolve;
+    });
+    let parseCount = 0;
+
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/parse')) {
+        parseCount += 1;
+        if (parseCount === 1) {
+          markFirstParseStarted();
+          await firstParseGate;
+        }
+        return new Response(
+          JSON.stringify({
+            success: true,
+            fileName: 'resume.txt',
+            fileType: 'txt',
+            text: 'Candidate Backend Engineer Python Node.js',
+            data: { contact: { name: 'Candidate' }, skills: ['Python'], experience: [], education: [], projects: [] },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/parse/job-description')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            fileName: 'jd.txt',
+            fileType: 'txt',
+            text: 'Hiring Backend Engineer Python Node.js MongoDB',
+            data: { jobTitle: 'Backend Engineer', company: 'Acme', requiredSkills: ['Python'] },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/generate/html')) {
+        return new Response('<html><body>Resume</body></html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+      }
+      if (url.endsWith('/generate/pdf')) {
+        return new Response(Buffer.from('%PDF-1.4 ok'), {
+          status: 200,
+          headers: { 'Content-Type': 'application/pdf', 'X-PDF-Page-Count': '1' },
+        });
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    }));
+
+    try {
+      // Start first demo generation (explicitly invoke .then() so supertest sends immediately)
+      const firstPromise = new Promise<{ status: number }>((resolve, reject) => {
+        request(app)
+          .post('/api/resume/generate')
+          .set('Authorization', `Bearer ${demoToken}`)
+          .field('companyName', 'Acme')
+          .field('jobTitle', 'Backend Engineer')
+          .field('jobDescriptionText', 'Hiring Backend Engineer Python Node.js MongoDB')
+          .attach('resumeFile', Buffer.from('Demo Resume 1'), 'resume1.txt')
+          .end((err, res) => (err ? reject(err) : resolve(res)));
+      });
+
+      await firstParseStarted;
+
+      // Second concurrent demo generation must be rejected with 409 DEMO_BUSY
+      const secondDemo = await request(app)
+        .post('/api/resume/generate')
+        .set('Authorization', `Bearer ${demoToken}`)
+        .field('companyName', 'Acme')
+        .field('jobTitle', 'Backend Engineer')
+        .field('jobDescriptionText', 'Hiring Backend Engineer Python Node.js MongoDB')
+        .attach('resumeFile', Buffer.from('Demo Resume 2'), 'resume2.txt');
+      expect(secondDemo.status).toBe(409);
+      expect(secondDemo.body.error.code).toBe('DEMO_BUSY');
+
+      releaseFirstParse();
+      const firstDemo = await firstPromise;
+      expect(firstDemo.status).toBe(200);
+
+      // User A generates their own resume
+      const genA = await request(app)
+        .post('/api/resume/generate')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .field('companyName', 'Stripe')
+        .field('jobTitle', 'Backend Engineer')
+        .field('jobDescriptionText', 'Hiring Backend Engineer Python Node.js MongoDB')
+        .attach('resumeFile', Buffer.from('User A Resume'), 'usera.txt');
+      expect(genA.status).toBe(200);
+
+      // User A sees their own history; User B sees empty history and cannot access User A's resume
+      const histA = await request(app)
+        .get('/api/generation/history')
+        .set('Authorization', `Bearer ${tokenA}`);
+      expect(histA.body.data).toHaveLength(1);
+      expect(histA.body.data[0].companyName).toBe('Stripe');
+
+      const histB = await request(app)
+        .get('/api/generation/history')
+        .set('Authorization', `Bearer ${tokenB}`);
+      expect(histB.body.data).toEqual([]);
+
+      const crossRead = await request(app)
+        .get(`/api/generated-resume/${genA.body.generatedResumeId}`)
+        .set('Authorization', `Bearer ${tokenB}`);
+      expect(crossRead.status).toBe(404);
+    } finally {
+      releaseFirstParse();
       vi.unstubAllGlobals();
     }
   });

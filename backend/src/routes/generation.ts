@@ -15,6 +15,7 @@ import {
 import { runGenerationPipeline } from '../services/pipeline.js';
 import { StorageService } from '../services/storage.js';
 import type { DensityKey, TemplateKey } from '../types.js';
+import { acquireDemoRunLock, isDemoGenerationBusy, isDemoUser } from '../utils/demo.js';
 import { buildIdFilter, generatePublicId } from '../utils/ids.js';
 
 const VALID_TEMPLATES = new Set<TemplateKey>([
@@ -129,9 +130,32 @@ export function createGenerationRouter(config: Config, store: MongoStore): Route
           (req.header('Accept') || '').includes('text/event-stream');
         const wantAsync = req.query.async === 'true';
 
+        // Demo account guard: no cross-session resumeId reuse & strictly 1 active run at a time
+        const isDemo = isDemoUser(req.user);
+        let releaseDemoLock: (() => void) | null = null;
+        if (isDemo) {
+          if (resumeId) {
+            return next(
+              Errors.forbidden(
+                'DEMO_HISTORY_DISABLED',
+                'Saved resume library is not available on the demo account. Upload a resume file directly or create a free account.',
+              ),
+            );
+          }
+          if (await isDemoGenerationBusy(store, req.user!)) {
+            return next(
+              Errors.conflict(
+                'DEMO_BUSY',
+                'The demo account can only run one resume optimization at a time. Please wait for the current run to finish, or create a free account for your own private workspace.',
+              ),
+            );
+          }
+          releaseDemoLock = acquireDemoRunLock();
+        }
+
         // Check Idempotency-Key cache for synchronous JSON calls
         const idempotencyKey = req.header('Idempotency-Key');
-        if (!wantStream && !wantAsync && idempotencyKey) {
+        if (!wantStream && !wantAsync && idempotencyKey && !isDemo) {
           const cached = await idempotency.get(req.user!._id!, idempotencyKey);
           if (cached) {
             res.setHeader('X-Idempotent-Replay', 'true');
@@ -142,16 +166,21 @@ export function createGenerationRouter(config: Config, store: MongoStore): Route
 
         if (wantAsync) {
           const genId = generatePublicId('gen');
-          await store.generationHistory.insertOne({
-            publicId: genId,
-            userId: req.user!._id!,
-            status: 'processing',
-            cloudflareModel: config.aiMockMode
-              ? 'mock-local'
-              : '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-            requestId: req.requestId || '',
-            createdAt: new Date(),
-          });
+          try {
+            await store.generationHistory.insertOne({
+              publicId: genId,
+              userId: req.user!._id!,
+              status: 'processing',
+              cloudflareModel: config.aiMockMode
+                ? 'mock-local'
+                : '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+              requestId: req.requestId || '',
+              createdAt: new Date(),
+            });
+          } catch (err) {
+            releaseDemoLock?.();
+            throw err;
+          }
 
           void runGenerationPipeline(config, store, {
             user: req.user!,
@@ -165,9 +194,13 @@ export function createGenerationRouter(config: Config, store: MongoStore): Route
             template,
             density,
             existingHistoryId: genId,
-          }).catch((err) => {
-            console.error(`[backend] Async generation ${genId} failed:`, err);
-          });
+          })
+            .catch((err) => {
+              console.error(`[backend] Async generation ${genId} failed:`, err);
+            })
+            .finally(() => {
+              releaseDemoLock?.();
+            });
 
           res.status(202).json({
             success: true,
@@ -210,29 +243,34 @@ export function createGenerationRouter(config: Config, store: MongoStore): Route
                 : Errors.internal(err instanceof Error ? err.message : 'Pipeline failed.').toEnvelope();
             sendEvent('error', payload);
           } finally {
+            releaseDemoLock?.();
             res.end();
           }
           return;
         }
 
-        const result = await runGenerationPipeline(config, store, {
-          user: req.user!,
-          requestId: req.requestId || '',
-          resumeId: resumeId || undefined,
-          resumeFile: !resumeId ? resumeFile : undefined,
-          jobDescriptionText: jobDescriptionText || undefined,
-          jobDescriptionFile: !jobDescriptionText ? jdFile : undefined,
-          companyName,
-          jobTitle,
-          template,
-          density,
-        });
+        try {
+          const result = await runGenerationPipeline(config, store, {
+            user: req.user!,
+            requestId: req.requestId || '',
+            resumeId: resumeId || undefined,
+            resumeFile: !resumeId ? resumeFile : undefined,
+            jobDescriptionText: jobDescriptionText || undefined,
+            jobDescriptionFile: !jobDescriptionText ? jdFile : undefined,
+            companyName,
+            jobTitle,
+            template,
+            density,
+          });
 
-        if (idempotencyKey) {
-          await idempotency.set(req.user!._id!, idempotencyKey, result);
+          if (idempotencyKey && !isDemo) {
+            await idempotency.set(req.user!._id!, idempotencyKey, result);
+          }
+
+          res.json(result);
+        } finally {
+          releaseDemoLock?.();
         }
-
-        res.json(result);
       } catch (err) {
         next(err);
       }
@@ -424,6 +462,14 @@ export function createGenerationRouter(config: Config, store: MongoStore): Route
     requireAuth,
     async (req: AuthenticatedRequest, res, next) => {
       try {
+        if (isDemoUser(req.user)) {
+          return next(
+            Errors.forbidden(
+              'DEMO_HISTORY_DISABLED',
+              'History management is disabled on the demo account.',
+            ),
+          );
+        }
         const id = String(req.params.generatedResumeId || '');
         const doc = await store.generatedResumes.findOne(buildIdFilter(id, req.user!._id!));
         if (!doc) {
@@ -450,6 +496,25 @@ export function createGenerationRouter(config: Config, store: MongoStore): Route
     try {
       const page = Math.max(1, Number(req.query.page || 1) || 1);
       const limit = Math.min(100, Math.max(1, Number(req.query.limit || 10) || 10));
+
+      if (isDemoUser(req.user)) {
+        res.json({
+          success: true,
+          demoNotice:
+            'History is not available on the demo account. Create a free account to store your tailored resumes privately.',
+          data: [],
+          pagination: {
+            page,
+            limit,
+            total: 0,
+            totalPages: 1,
+            hasNextPage: false,
+            hasPreviousPage: false,
+          },
+        });
+        return;
+      }
+
       const sortOrder = req.query.sort === 'createdAt_asc' ? 1 : -1;
       const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
 

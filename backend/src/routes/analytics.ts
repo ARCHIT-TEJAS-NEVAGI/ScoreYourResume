@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { Config } from '../config.js';
 import type { MongoStore } from '../db/mongo.js';
 import { createAuthMiddleware, type AuthenticatedRequest } from '../middleware/auth.js';
+import { isDemoUser } from '../utils/demo.js';
 
 export function createAnalyticsRouter(config: Config, store: MongoStore): Router {
   const router = Router();
@@ -9,6 +10,27 @@ export function createAnalyticsRouter(config: Config, store: MongoStore): Router
 
   router.get('/summary', requireAuth, async (req: AuthenticatedRequest, res, next) => {
     try {
+      if (isDemoUser(req.user)) {
+        res.json({
+          success: true,
+          analytics: {
+            uploadedResumes: 0,
+            generatedResumes: 0,
+            totalRuns: 0,
+            completedRuns: 0,
+            failedRuns: 0,
+            averageAtsScore: 0,
+            bestAtsScore: 0,
+            averageScoreLift: 0,
+            averageProcessingSeconds: 0,
+            totalTokens: 0,
+            totalEstimatedCostUsd: 0,
+            templateCounts: {},
+          },
+        });
+        return;
+      }
+
       const userId = req.user!._id!;
       const [resumesCount, generatedDocs, historyDocs] = await Promise.all([
         store.resumes.countDocuments({ userId }),

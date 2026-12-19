@@ -8,6 +8,7 @@ import { createAuthMiddleware, type AuthenticatedRequest } from '../middleware/a
 import { callParserResume } from '../services/clients.js';
 import { normalizeFileExtension } from '../services/pipeline.js';
 import type { ResumeDoc } from '../types.js';
+import { isDemoUser } from '../utils/demo.js';
 import { buildIdFilter, generatePublicId } from '../utils/ids.js';
 
 const ALLOWED_RESUME_EXTS = new Set(['pdf', 'docx', 'doc', 'txt', 'png', 'jpg', 'jpeg', 'jfif']);
@@ -117,6 +118,25 @@ export function createResumesRouter(config: Config, store: MongoStore): Router {
     try {
       const page = Math.max(1, Number(req.query.page || 1) || 1);
       const limit = Math.min(100, Math.max(1, Number(req.query.limit || 10) || 10));
+
+      if (isDemoUser(req.user)) {
+        res.json({
+          success: true,
+          demoNotice:
+            'History is not available on the demo account. Create a free account to save your resumes privately.',
+          data: [],
+          pagination: {
+            page,
+            limit,
+            total: 0,
+            totalPages: 1,
+            hasNextPage: false,
+            hasPreviousPage: false,
+          },
+        });
+        return;
+      }
+
       const sortOrder = req.query.sort === 'createdAt_asc' ? 1 : -1;
       const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
 
@@ -155,6 +175,14 @@ export function createResumesRouter(config: Config, store: MongoStore): Router {
 
   router.get('/:resumeId', requireAuth, async (req: AuthenticatedRequest, res, next) => {
     try {
+      if (isDemoUser(req.user)) {
+        return next(
+          Errors.forbidden(
+            'DEMO_HISTORY_DISABLED',
+            'Saved resume library is not available on the demo account. Create a free account to store resumes privately.',
+          ),
+        );
+      }
       const resumeId = String(req.params.resumeId || '');
       const doc = await store.resumes.findOne(buildIdFilter(resumeId, req.user!._id!));
       if (!doc) {
@@ -171,6 +199,14 @@ export function createResumesRouter(config: Config, store: MongoStore): Router {
 
   router.delete('/:resumeId', requireAuth, async (req: AuthenticatedRequest, res, next) => {
     try {
+      if (isDemoUser(req.user)) {
+        return next(
+          Errors.forbidden(
+            'DEMO_HISTORY_DISABLED',
+            'History management is disabled on the demo account.',
+          ),
+        );
+      }
       const resumeId = String(req.params.resumeId || '');
       const doc = await store.resumes.findOne(buildIdFilter(resumeId, req.user!._id!));
       if (!doc) {

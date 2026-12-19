@@ -6,6 +6,7 @@ import type { MongoStore } from '../db/mongo.js';
 import { Errors } from '../errors.js';
 import { createAuthMiddleware, issueTokens, type AuthenticatedRequest, type TokenPayload } from '../middleware/auth.js';
 import type { UserDoc } from '../types.js';
+import { DEMO_USER_EMAIL, isDemoUser } from '../utils/demo.js';
 import { buildIdFilter, generatePublicId } from '../utils/ids.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
 
@@ -27,6 +28,7 @@ function formatUser(user: UserDoc) {
     name: user.name,
     picture: user.profilePicture || '',
     plan: user.plan || 'free',
+    isDemo: isDemoUser(user),
     settings: user.settings || {
       defaultTemplate: 'classic',
       theme: 'light',
@@ -151,7 +153,7 @@ export function createAuthRouter(config: Config, store: MongoStore): Router {
         return next(Errors.notImplemented('DEMO_AUTH_DISABLED', 'Demo login is disabled.'));
       }
 
-      const email = 'demo@scoreyourresume.local';
+      const email = DEMO_USER_EMAIL;
       let user = await store.users.findOne({ email });
       const now = new Date();
       let isNewUser = false;

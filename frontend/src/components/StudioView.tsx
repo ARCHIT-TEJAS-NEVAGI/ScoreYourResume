@@ -21,6 +21,8 @@ import { ResultView } from './ResultView';
 interface StudioViewProps {
   resumes: ResumeItem[];
   preselectedResumeId?: string;
+  isDemo?: boolean;
+  onCreateAccount?: () => void;
   onGenerated: () => void;
 }
 
@@ -65,6 +67,8 @@ const PIPELINE_STEPS = [
 export function StudioView({
   resumes,
   preselectedResumeId,
+  isDemo = false,
+  onCreateAccount,
   onGenerated,
 }: StudioViewProps) {
   const [resumeSourceMode, setResumeSourceMode] = useState<'upload' | 'existing'>(
@@ -450,7 +454,9 @@ export function StudioView({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-rule/70">
           <p className="text-xs text-ink-muted inline-flex items-center gap-1.5">
             <FileText className="w-3.5 h-3.5 text-forest shrink-0" />
-            Every tailored bullet is audited against your original resume with 5-factor scoring.
+            {isDemo
+              ? 'Demo mode: 1 optimization at a time · history is not saved here — download your PDF right after generating.'
+              : 'Every tailored bullet is audited against your original resume with 5-factor scoring.'}
           </p>
 
           <button
@@ -474,13 +480,32 @@ export function StudioView({
       </form>
 
       {result && (
-        <ResultView
-          detail={result}
-          onUpdated={(updated) => {
-            setResult(updated);
-            onGenerated();
-          }}
-        />
+        <div className="space-y-4">
+          {isDemo && (
+            <div className="rounded-xl bg-ochre-soft border border-ochre-border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-ink-soft">
+              <span>
+                <strong className="text-ink">Heads up:</strong> Download your PDF now — demo runs are
+                not saved in History, so you will lose this result when you leave.
+              </span>
+              {onCreateAccount && (
+                <button
+                  type="button"
+                  onClick={onCreateAccount}
+                  className="font-semibold text-terracotta hover:text-terracotta-dark underline underline-offset-2 shrink-0"
+                >
+                  Create a free account to save future history
+                </button>
+              )}
+            </div>
+          )}
+          <ResultView
+            detail={result}
+            onUpdated={(updated) => {
+              setResult(updated);
+              onGenerated();
+            }}
+          />
+        </div>
       )}
     </div>
   );

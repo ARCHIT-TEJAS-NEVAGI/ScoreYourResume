@@ -33,6 +33,8 @@ export const Errors = {
     new AppError(400, 'INVALID_REQUEST', message, details),
   unauthorized: (message = 'Authentication required.') =>
     new AppError(401, 'UNAUTHORIZED', message),
+  forbidden: (code: string, message: string) =>
+    new AppError(403, code, message),
   notFound: (code: string, message: string) =>
     new AppError(404, code, message),
   conflict: (code: string, message: string) =>

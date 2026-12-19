@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { History, LogOut, Sparkles } from 'lucide-react';
+import { AlertCircle, History, LogOut, Sparkles, UserPlus } from 'lucide-react';
 import {
   listGenerationHistory,
   listResumes,
@@ -22,7 +22,14 @@ export function App() {
   const [generations, setGenerations] = useState<GenerationHistoryItem[]>([]);
   const [preselectedResumeId, setPreselectedResumeId] = useState<string | undefined>(undefined);
 
+  const isDemo = Boolean(user?.isDemo);
+
   const loadData = useCallback(async () => {
+    if (!user || user.isDemo) {
+      setResumes([]);
+      setGenerations([]);
+      return;
+    }
     try {
       const [rList, gList] = await Promise.all([listResumes(), listGenerationHistory()]);
       setResumes(rList);
@@ -30,7 +37,7 @@ export function App() {
     } catch {
       // Errors surface per view when actions are taken
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     restoreSession()
@@ -42,16 +49,21 @@ export function App() {
 
   useEffect(() => {
     if (user) {
+      if (user.isDemo) {
+        setTab('studio');
+      }
       loadData();
     }
   }, [user, loadData]);
 
-  async function handleLogout() {
+  async function handleLogout(nextGuestView: 'landing' | 'login' | 'register' = 'landing') {
     await logout();
     setUser(null);
     setResumes([]);
     setGenerations([]);
-    setGuestView('landing');
+    setPreselectedResumeId(undefined);
+    setTab('studio');
+    setGuestView(nextGuestView);
   }
 
   if (booting) {
@@ -105,28 +117,37 @@ export function App() {
               <Sparkles className="w-3.5 h-3.5 text-terracotta" />
               Studio
             </button>
-            <button
-              type="button"
-              onClick={() => setTab('history')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition ${
-                tab === 'history'
-                  ? 'bg-cream text-ink shadow-sm border border-rule/80'
-                  : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <History className="w-3.5 h-3.5" />
-              History
-            </button>
+            {!isDemo && (
+              <button
+                type="button"
+                onClick={() => setTab('history')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition ${
+                  tab === 'history'
+                    ? 'bg-cream text-ink shadow-sm border border-rule/80'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                <History className="w-3.5 h-3.5" />
+                History
+              </button>
+            )}
           </nav>
 
           <div className="flex items-center gap-3">
             <div className="hidden md:block text-right">
-              <p className="text-xs font-semibold text-ink">{user.name}</p>
+              <p className="text-xs font-semibold text-ink inline-flex items-center gap-1.5 justify-end">
+                {user.name}
+                {isDemo && (
+                  <span className="px-1.5 py-0.5 rounded bg-ochre-soft border border-ochre-border text-[9px] font-mono uppercase tracking-wider text-ochre">
+                    Demo
+                  </span>
+                )}
+              </p>
               <p className="text-[11px] font-mono text-ink-muted">{user.email}</p>
             </div>
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={() => handleLogout('landing')}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cream border border-rule hover:border-ink-muted text-xs font-semibold text-ink transition"
             >
               <LogOut className="w-3.5 h-3.5" />
@@ -136,11 +157,38 @@ export function App() {
         </div>
       </header>
 
+      {isDemo && (
+        <div className="border-b border-ochre-border bg-ochre-soft/90">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs sm:text-[13px] text-ink-soft leading-relaxed">
+              <AlertCircle className="w-4 h-4 text-ochre shrink-0 mt-0.5" />
+              <p>
+                <strong className="text-ink">Demo Account Notice:</strong> You can run one resume
+                optimization at a time, and history is not stored or visible in this demo session.
+                To keep your generated resumes saved privately in your own history,{' '}
+                <strong className="text-ink">create a free account</strong> — otherwise you may lose
+                this result when you leave.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleLogout('register')}
+              className="btn-ink inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold shrink-0"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              Create Free Account
+            </button>
+          </div>
+        </div>
+      )}
+
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8">
-        {tab === 'studio' ? (
+        {isDemo || tab === 'studio' ? (
           <StudioView
-            resumes={resumes}
-            preselectedResumeId={preselectedResumeId}
+            resumes={isDemo ? [] : resumes}
+            preselectedResumeId={isDemo ? undefined : preselectedResumeId}
+            isDemo={isDemo}
+            onCreateAccount={() => handleLogout('register')}
             onGenerated={loadData}
           />
         ) : (

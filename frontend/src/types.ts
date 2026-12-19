@@ -7,6 +7,7 @@ export interface User {
   name: string;
   picture?: string;
   plan: 'free' | 'pro';
+  isDemo?: boolean;
   createdAt: string;
 }
 
