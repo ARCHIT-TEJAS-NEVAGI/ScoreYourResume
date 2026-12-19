@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   Briefcase,
   Building2,
@@ -94,8 +94,21 @@ export function StudioView({
   const [running, setRunning] = useState(false);
   const [currentStage, setCurrentStage] = useState<string>('parsing');
   const [stageMessage, setStageMessage] = useState<string>('');
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<GeneratedResumeDetail | null>(null);
+
+  useEffect(() => {
+    if (!running) {
+      setElapsedSec(0);
+      return;
+    }
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - started) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [running]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -188,7 +201,16 @@ export function StudioView({
     }
   }
 
-  const activeIdx = PIPELINE_STEPS.findIndex((s) => s.key === currentStage);
+  const activeIdx = Math.max(0, PIPELINE_STEPS.findIndex((s) => s.key === currentStage));
+  const stagePercents = [12, 26, 42, 60, 78, 90, 96];
+  const basePct = stagePercents[activeIdx] ?? 12;
+  const nextPct = stagePercents[activeIdx + 1] ?? 98;
+  // Gentle asymptotic glide within the current stage so the bar feels alive on longer steps
+  const progressPct = Math.min(
+    nextPct - 2,
+    Math.round(basePct + (nextPct - basePct - 2) * (1 - Math.exp(-elapsedSec / 18))),
+  );
+  const formattedElapsed = `${Math.floor(elapsedSec / 60)}:${String(elapsedSec % 60).padStart(2, '0')}`;
 
   return (
     <div className="space-y-8">
@@ -511,37 +533,72 @@ export function StudioView({
         </section>
 
         {running && (
-          <div className="rounded-xl bg-paper border border-rule p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
-                <Loader2 className="w-4 h-4 animate-spin text-terracotta" />
-                {stageMessage}
-              </span>
-              <span className="text-[11px] font-mono uppercase tracking-[0.1em] text-terracotta">
-                Live Pipeline
-              </span>
+          <div className="rounded-2xl bg-paper border border-rule p-5 space-y-4 shadow-paper">
+            {/* Top row: message, live percentage, elapsed time */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-terracotta-soft border border-terracotta-border flex items-center justify-center shrink-0">
+                  <Loader2 className="w-4 h-4 animate-spin text-terracotta" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-bold text-ink truncate">
+                    {stageMessage || 'Preparing optimization pipeline...'}
+                  </p>
+                  <p className="text-[11px] font-mono text-ink-muted">
+                    Step {activeIdx + 1} of {PIPELINE_STEPS.length} · {PIPELINE_STEPS[activeIdx]?.label}
+                    {elapsedSec >= 15 ? ' · Waiting for cloud service (no timeout)' : ''}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="font-mono text-xs px-2.5 py-1 rounded-md bg-cream border border-rule text-ink-soft">
+                  {formattedElapsed}
+                </span>
+                <span className="font-mono text-sm font-bold text-terracotta min-w-[42px] text-right">
+                  {progressPct}%
+                </span>
+              </div>
             </div>
-            <div className="grid grid-cols-7 gap-2">
+
+            {/* Smooth continuous progress bar with animated sheen */}
+            <div className="w-full h-3 rounded-full bg-linen border border-rule overflow-hidden">
+              <div
+                className="h-full rounded-full bg-terracotta progress-bar-sheen transition-all duration-700 ease-out"
+                style={{ width: `${progressPct}%` }}
+                role="progressbar"
+                aria-valuenow={progressPct}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              />
+            </div>
+
+            {/* Step checkpoints */}
+            <div className="grid grid-cols-4 sm:grid-cols-7 gap-2 pt-1">
               {PIPELINE_STEPS.map((step, idx) => {
                 const done = idx < activeIdx;
                 const active = idx === activeIdx;
                 return (
-                  <div key={step.key} className="space-y-1">
-                    <div
-                      className={`h-1.5 rounded-full transition ${
-                        done
-                          ? 'bg-forest'
-                          : active
-                            ? 'bg-terracotta animate-pulse'
-                            : 'bg-rule'
-                      }`}
-                    />
-                    <div className="flex items-center gap-1 text-[10px] font-mono text-ink-muted">
-                      {done && <CheckCircle2 className="w-3 h-3 text-forest shrink-0" />}
-                      <span className={active ? 'text-terracotta font-bold' : ''}>
-                        {step.label}
-                      </span>
-                    </div>
+                  <div
+                    key={step.key}
+                    className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg border text-[11px] font-mono transition ${
+                      done
+                        ? 'bg-forest-soft border-forest-border text-forest font-semibold'
+                        : active
+                          ? 'bg-terracotta-soft border-terracotta-border text-terracotta font-bold'
+                          : 'bg-cream/60 border-rule/80 text-ink-faint'
+                    }`}
+                  >
+                    {done ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-forest shrink-0" />
+                    ) : (
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          active ? 'bg-terracotta animate-pulse' : 'bg-rule'
+                        }`}
+                      />
+                    )}
+                    <span className="truncate">{step.label}</span>
                   </div>
                 );
               })}

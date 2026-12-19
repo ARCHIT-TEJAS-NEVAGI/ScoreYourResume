@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import path from 'node:path';
 import type { Config } from '../config.js';
 import type { MongoStore } from '../db/mongo.js';
@@ -70,8 +71,25 @@ export function estimateTokensUsage(inputObj: unknown, outputObj: unknown) {
   const input = Math.max(1, Math.round(inputChars / 4));
   const output = Math.max(1, Math.round(outputChars / 4));
   const total = input + output;
-  const estimatedCostUsd = Number(((input * 0.00029 + output * 0.00059) / 1000).toFixed(5));
+  // Approximate pricing for @cf/meta/llama-3.3-70b-instruct-fp8-fast
+  const estimatedCostUsd = Number(((input * 0.293 + output * 2.253) / 1_000_000).toFixed(5));
   return { input, output, total, estimatedCostUsd };
+}
+
+const KEYWORD_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const keywordCache = new Map<string, { expiresAt: number; data: Record<string, unknown> }>();
+
+function compactForAi(raw: Record<string, unknown> | undefined): Record<string, unknown> {
+  if (!raw) return {};
+  const skip = new Set(['raw_text', 'rawText', 'page_count', 'extracted']);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (skip.has(k) || v === null || v === undefined || v === '') continue;
+    if (Array.isArray(v) && v.length === 0) continue;
+    if (typeof v === 'object' && !Array.isArray(v) && Object.keys(v as object).length === 0) continue;
+    out[k] = v;
+  }
+  return out;
 }
 
 export async function runGenerationPipeline(
@@ -96,7 +114,9 @@ export async function runGenerationPipeline(
       publicId: genPublicId,
       userId,
       status: 'processing',
-      cloudflareModel: config.aiMockMode ? 'mock-local' : '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+      cloudflareModel: config.aiMockMode
+        ? 'mock-local'
+        : process.env.CLOUDFLARE_AI_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
       requestId: input.requestId,
       createdAt: new Date(),
     };
@@ -296,24 +316,44 @@ export async function runGenerationPipeline(
         pageCount = renderedPdf.pageCount;
       }
     } else {
-      const resumeInput = { text: parsedResume.text, data: parsedResume.data || {} };
+      const compactResumeData = compactForAi(parsedResume.data);
+      const compactJdData = compactForAi(parsedJd.data);
+      const resumeInput = { text: parsedResume.text, data: compactResumeData };
       const jdInput = {
         text: parsedJd.text,
         data: {
-          ...(parsedJd.data || {}),
+          ...compactJdData,
           targetCompany: input.companyName,
           targetRole: input.jobTitle,
-          companyProfile,
+          companyProfile: {
+            name: companyProfile.name,
+            description: companyProfile.description,
+            summary: companyProfile.summary.slice(0, 320),
+            focusKeywords: companyProfile.focusKeywords,
+          },
         },
       };
 
-      emit('keywords', `Extracting ATS keywords for ${input.jobTitle} at ${input.companyName}...`);
-      const extractedKeywords = await callCloudflareKeywords(config, jdInput);
+      const kwCacheKey = crypto
+        .createHash('sha256')
+        .update(`${parsedJd.text.trim().toLowerCase()}|${input.jobTitle.trim().toLowerCase()}`)
+        .digest('hex');
+      const cachedKw = !config.aiMockMode ? keywordCache.get(kwCacheKey) : undefined;
+      let extractedKeywords: Record<string, unknown>;
+      if (cachedKw && cachedKw.expiresAt > Date.now()) {
+        emit('keywords', `Reusing cached ATS keywords for ${input.jobTitle}...`);
+        extractedKeywords = cachedKw.data;
+      } else {
+        emit('keywords', `Extracting ATS keywords for ${input.jobTitle} at ${input.companyName}...`);
+        extractedKeywords = await callCloudflareKeywords(config, jdInput);
+        if (!config.aiMockMode) {
+          keywordCache.set(kwCacheKey, { expiresAt: Date.now() + KEYWORD_CACHE_TTL_MS, data: extractedKeywords });
+        }
+      }
       atsKeywords = {
         ...extractedKeywords,
         targetCompany: input.companyName,
         targetRole: input.jobTitle,
-        companyProfile,
       };
 
       emit('optimizing', `Tailoring resume specifically for ${input.companyName}...`);
@@ -323,7 +363,7 @@ export async function runGenerationPipeline(
       optimized = await callCloudflareOptimize(config, {
         resume: resumeInput,
         jobDescription: jdInput,
-        atsKeywords,
+        atsKeywords: extractedKeywords,
       });
       optimized.resume = normalizeResumeForRenderer(optimized.resume, fallbackName);
 
@@ -331,8 +371,8 @@ export async function runGenerationPipeline(
       verificationReport = await callCloudflareVerify(config, {
         originalResume: resumeInput,
         optimizedResume: optimized.resume,
-        jobDescription: jdInput,
-        atsKeywords,
+        jobDescription: { text: parsedJd.text, data: compactJdData },
+        atsKeywords: extractedKeywords,
       });
 
       if (verificationReport.passed !== true) {

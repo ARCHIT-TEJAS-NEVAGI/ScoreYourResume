@@ -174,7 +174,7 @@ export function createGenerationRouter(config: Config, store: MongoStore): Route
               status: 'processing',
               cloudflareModel: config.aiMockMode
                 ? 'mock-local'
-                : '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+                : process.env.CLOUDFLARE_AI_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
               requestId: req.requestId || '',
               createdAt: new Date(),
             });

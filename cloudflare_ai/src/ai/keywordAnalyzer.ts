@@ -9,7 +9,7 @@ import { runTextGeneration } from './client';
 
 export async function keywordAnalyzer(env: Env, body: unknown): Promise<unknown> {
   const input = body as KeywordAnalyzerRequest;
-  const raw = await runTextGeneration(env, buildSystemPrompt(), buildKeywordAnalyzerPrompt(input));
+  const raw = await runTextGeneration(env, buildSystemPrompt(), buildKeywordAnalyzerPrompt(input), 900);
   const parsed = extractJson(raw);
   assertKeywordAnalyzerShape(parsed);
   return parsed;

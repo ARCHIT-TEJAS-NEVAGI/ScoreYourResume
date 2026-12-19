@@ -11,7 +11,7 @@ import { runTextGeneration } from './client';
 
 export async function optimizer(env: Env, body: unknown): Promise<unknown> {
   const input = body as OptimizerRequest;
-  const raw = await runTextGeneration(env, buildSystemPrompt(), buildOptimizerPrompt(input));
+  const raw = await runTextGeneration(env, buildSystemPrompt(), buildOptimizerPrompt(input), 2200);
   const parsed = extractJson(raw);
   assertOptimizerShape(parsed);
   return parsed;

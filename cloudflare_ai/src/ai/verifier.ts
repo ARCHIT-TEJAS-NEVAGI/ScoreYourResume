@@ -11,7 +11,7 @@ import { runTextGeneration } from './client';
 
 export async function verifier(env: Env, body: unknown): Promise<unknown> {
   const input = body as VerifierRequest;
-  const raw = await runTextGeneration(env, buildSystemPrompt(), buildVerifierPrompt(input));
+  const raw = await runTextGeneration(env, buildSystemPrompt(), buildVerifierPrompt(input), 900);
   const parsed = extractJson(raw);
   assertVerifierShape(parsed);
   return parsed;

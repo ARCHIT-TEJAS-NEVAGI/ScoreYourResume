@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     # PDF rendering (Playwright / Chromium)
     playwright_no_sandbox: bool = True
     playwright_browser_path: str = ""
-    playwright_render_timeout_ms: int = 30_000
+    playwright_render_timeout_ms: int = 180_000
     pdf_format: str = "A4"
     pdf_print_background: bool = True
     pdf_prefer_css_page_size: bool = True

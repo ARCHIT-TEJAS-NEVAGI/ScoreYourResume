@@ -61,19 +61,19 @@ async function safeFetch(
   serviceName: string,
   url: string,
   init: RequestInit,
-  timeoutMs: number,
+  timeoutMs?: number,
 ): Promise<Response> {
   try {
     return await fetch(url, {
       ...init,
-      signal: AbortSignal.timeout(timeoutMs),
+      ...(timeoutMs && timeoutMs > 0 ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
     });
   } catch (err) {
     if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
       throw new AppError(
         504,
         'SERVICE_TIMEOUT',
-        `${serviceName} timed out after ${Math.round(timeoutMs / 1000)}s. Please try again.`,
+        `${serviceName} timed out after ${Math.round((timeoutMs || 0) / 1000)}s. Please try again.`,
       );
     }
     const msg = err instanceof Error ? err.message : 'Network error';
@@ -102,7 +102,6 @@ export async function callParserResume(
     'Resume Parser',
     `${config.parserUrl}/parse`,
     { method: 'POST', headers, body: form },
-    30_000,
   );
 
   if (!res.ok) {
@@ -134,7 +133,6 @@ export async function callParserJobDescription(
     'JD Parser',
     `${config.parserUrl}/parse/job-description`,
     { method: 'POST', headers, body: form },
-    30_000,
   );
 
   if (!res.ok) {
@@ -153,7 +151,7 @@ async function postWorkerJson<T>(
   url: string,
   apiKey: string,
   payload: unknown,
-  timeoutMs = 120_000,
+  timeoutMs?: number,
 ): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (apiKey) headers['X-API-Key'] = apiKey;
@@ -248,7 +246,6 @@ export async function callRendererHtml(
       headers,
       body: JSON.stringify({ template, resume: normalizedResume, density }),
     },
-    30_000,
   );
 
   if (!res.ok) {
@@ -283,7 +280,6 @@ export async function callRendererPdf(
       headers,
       body: JSON.stringify({ template, resume: normalizedResume, density }),
     },
-    60_000,
   );
 
   if (!res.ok) {

@@ -65,7 +65,6 @@ export async function generateCoverLetterPackage(
           recipientName,
           tone: params.tone || 'formal',
         }),
-        signal: AbortSignal.timeout(45_000),
       });
       if (res.ok) {
         const parsed = (await res.json()) as Partial<CoverLetterOutput>;
@@ -119,13 +118,11 @@ export async function generateCoverLetterPackage(
       method: 'POST',
       headers: rendererHeaders,
       body: JSON.stringify(rendererPayload),
-      signal: AbortSignal.timeout(30_000),
     }),
     fetch(`${config.rendererUrl}/generate/cover-letter/pdf`, {
       method: 'POST',
       headers: rendererHeaders,
       body: JSON.stringify(rendererPayload),
-      signal: AbortSignal.timeout(45_000),
     }),
   ]);
 

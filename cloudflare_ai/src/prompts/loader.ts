@@ -35,7 +35,8 @@ const ENFORCEMENT_NOTE = `## Execution-Layer Enforcement
 - The JOB DESCRIPTION full text and its parser data are the ONLY sources for job description facts.
 - Optimize wording, grammar, formatting, and keyword placement ONLY. Never fabricate or invent any fact.
 - Never add skills, keywords, dates, metrics, companies, education, certifications, projects, or achievements that are not present in the original resume text or data.
-- Return ONLY valid JSON with no markdown fences, no explanations, and no extra text.`;
+- Return ONLY valid JSON with no markdown fences, no explanations, and no extra text.
+- Return compact minified JSON (no pretty-printing, indentation, or redundant whitespace) to minimize output tokens.`;
 
 /** Marker each bundled prompt must contain, so a wrong/README file never ships. */
 const INTEGRITY_MARKERS: Record<string, string> = {
@@ -72,29 +73,43 @@ export function buildSystemPrompt(): string {
 
 /** POST /ai/keywords user prompt. */
 export function buildKeywordAnalyzerPrompt(input: KeywordAnalyzerRequest): string {
+  const cleanJd = {
+    text: compactText(input.jobDescription.text),
+    data: compactData(input.jobDescription.data),
+  };
   const vars: Record<string, unknown> = {
-    'jobDescription.text': input.jobDescription.text,
-    'jobDescription.data': input.jobDescription.data,
+    'jobDescription.text': cleanJd.text,
+    'jobDescription.data': cleanJd.data,
   };
   const payload: JsonObject = {
-    jobDescription: { text: input.jobDescription.text, data: input.jobDescription.data },
+    jobDescription: cleanJd,
   };
   return composePrompt(KEYWORD_ANALYZER, vars, payload);
 }
 
 /** POST /ai/optimize user prompt. */
 export function buildOptimizerPrompt(input: OptimizerRequest): string {
+  const cleanResume = {
+    text: compactText(input.resume.text),
+    data: compactData(input.resume.data),
+  };
+  const cleanJd = {
+    text: compactText(input.jobDescription.text),
+    data: compactData(input.jobDescription.data),
+  };
+  const cleanKeywords = compactValue(input.atsKeywords);
+
   const vars: Record<string, unknown> = {
-    'resume.text': input.resume.text,
-    'resume.data': input.resume.data,
-    'jobDescription.text': input.jobDescription.text,
-    'jobDescription.data': input.jobDescription.data,
-    'atsKeywords': input.atsKeywords,
+    'resume.text': cleanResume.text,
+    'resume.data': cleanResume.data,
+    'jobDescription.text': cleanJd.text,
+    'jobDescription.data': cleanJd.data,
+    'atsKeywords': cleanKeywords,
   };
   const payload: JsonObject = {
-    resume: { text: input.resume.text, data: input.resume.data },
-    jobDescription: { text: input.jobDescription.text, data: input.jobDescription.data },
-    atsKeywords: input.atsKeywords,
+    resume: cleanResume,
+    jobDescription: cleanJd,
+    atsKeywords: cleanKeywords,
   };
 
   const jdData = (input.jobDescription.data || {}) as Record<string, unknown>;
@@ -102,7 +117,7 @@ export function buildOptimizerPrompt(input: OptimizerRequest): string {
   const targetRole = typeof jdData.targetRole === 'string' ? jdData.targetRole.trim() : '';
   const companyProfile = (jdData.companyProfile || null) as Record<string, unknown> | null;
   const companySummary = companyProfile && typeof companyProfile.summary === 'string'
-    ? companyProfile.summary.trim()
+    ? companyProfile.summary.trim().slice(0, 320)
     : '';
 
   let prompt = composePrompt(OPTIMIZER, vars, payload);
@@ -112,8 +127,8 @@ export function buildOptimizerPrompt(input: OptimizerRequest): string {
       targetCompany ? `- Target Company: ${targetCompany}` : '',
       targetRole ? `- Target Role: ${targetRole}` : '',
       companySummary ? `- Verified Public Company Background: ${companySummary}` : '',
-      '- Tailor the professional summary, bullet ordering, emphasis, and phrasing specifically for this company domain and target role alongside the job description.',
-      '- STRICT RULE: Only highlight real skills, experiences, metrics, and projects present in the original resume. Never invent facts to match the company.',
+      '- Tailor summary, bullet ordering, and phrasing for this company domain and role alongside the JD.',
+      '- STRICT RULE: Only highlight real facts from the original resume. Never invent facts.',
     ].filter(Boolean);
     prompt += `\n\n---\n\n${contextLines.join('\n')}`;
   }
@@ -123,21 +138,76 @@ export function buildOptimizerPrompt(input: OptimizerRequest): string {
 
 /** POST /ai/verify user prompt. */
 export function buildVerifierPrompt(input: VerifierRequest): string {
+  const cleanOriginal = {
+    text: compactText(input.originalResume.text),
+    data: compactData(input.originalResume.data),
+  };
+  const cleanJd = {
+    text: compactText(input.jobDescription.text),
+    data: compactData(input.jobDescription.data),
+  };
+  const cleanOptimized = compactValue(input.optimizedResume);
+  const cleanKeywords = compactValue(input.atsKeywords);
+
   const vars: Record<string, unknown> = {
-    'originalResume.text': input.originalResume.text,
-    'originalResume.data': input.originalResume.data,
-    'optimizedResume': input.optimizedResume,
-    'jobDescription.text': input.jobDescription.text,
-    'jobDescription.data': input.jobDescription.data,
-    'atsKeywords': input.atsKeywords,
+    'originalResume.text': cleanOriginal.text,
+    'originalResume.data': cleanOriginal.data,
+    'optimizedResume': cleanOptimized,
+    'jobDescription.text': cleanJd.text,
+    'jobDescription.data': cleanJd.data,
+    'atsKeywords': cleanKeywords,
   };
   const payload: JsonObject = {
-    originalResume: { text: input.originalResume.text, data: input.originalResume.data },
-    optimizedResume: input.optimizedResume,
-    jobDescription: { text: input.jobDescription.text, data: input.jobDescription.data },
-    atsKeywords: input.atsKeywords,
+    originalResume: cleanOriginal,
+    optimizedResume: cleanOptimized,
+    jobDescription: cleanJd,
+    atsKeywords: cleanKeywords,
   };
   return composePrompt(VERIFIER, vars, payload);
+}
+
+const REDUNDANT_DATA_KEYS = new Set(['raw_text', 'rawText', 'page_count', 'extracted']);
+
+function compactText(text: string): string {
+  return text
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** Removes duplicate raw_text copy & empty/null fields so tokens aren't wasted. */
+function compactData(data: unknown): unknown {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return compactValue(data);
+  const out: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(data as Record<string, unknown>)) {
+    if (REDUNDANT_DATA_KEYS.has(key)) continue;
+    const cleaned = compactValue(val);
+    if (cleaned !== undefined) out[key] = cleaned;
+  }
+  return out;
+}
+
+function compactValue(value: unknown): unknown {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === 'string') {
+    const trimmed = value.replace(/[ \t]{2,}/g, ' ').trim();
+    return trimmed === '' ? undefined : trimmed;
+  }
+  if (Array.isArray(value)) {
+    const next = value.map((v) => compactValue(v)).filter((v) => v !== undefined);
+    return next.length > 0 ? next : undefined;
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (REDUNDANT_DATA_KEYS.has(k)) continue;
+      const cleaned = compactValue(v);
+      if (cleaned !== undefined) out[k] = cleaned;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  }
+  return value;
 }
 
 function composePrompt(operationText: string, vars: Record<string, unknown>, payload: unknown): string {

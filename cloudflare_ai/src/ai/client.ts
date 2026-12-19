@@ -10,12 +10,22 @@ import type { AiOutput, Env } from '../types';
  * @throws {ApiError} 500 when the AI call itself fails; 502 when the binding
  *   returns an unrecognizable response shape.
  */
-export async function runTextGeneration(env: Env, system: string, user: string): Promise<string> {
+export async function runTextGeneration(
+  env: Env,
+  system: string,
+  user: string,
+  maxTokensOverride?: number,
+): Promise<string> {
   const config = getConfig(env);
 
   if (!env.AI) {
     throw errors.aiFailed('Workers AI binding is not configured (env.AI is missing).');
   }
+
+  const maxTokens =
+    typeof maxTokensOverride === 'number' && maxTokensOverride > 0
+      ? Math.min(config.maxTokens, maxTokensOverride)
+      : config.maxTokens;
 
   let raw: AiOutput;
   try {
@@ -25,7 +35,7 @@ export async function runTextGeneration(env: Env, system: string, user: string):
         { role: 'user', content: user },
       ],
       temperature: config.temperature,
-      max_tokens: config.maxTokens,
+      max_tokens: maxTokens,
       stream: false,
     });
   } catch (err) {
