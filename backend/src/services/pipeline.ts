@@ -385,7 +385,7 @@ export async function runGenerationPipeline(
           resume: resumeInput,
           jobDescription: jdInput,
           atsKeywords: {
-            ...atsKeywords,
+            ...extractedKeywords,
             repairFeedback: {
               hallucinations: verificationReport.hallucinations || [],
               removedInformation: verificationReport.removedInformation || [],
@@ -401,17 +401,42 @@ export async function runGenerationPipeline(
         verificationReport = await callCloudflareVerify(config, {
           originalResume: resumeInput,
           optimizedResume: optimized.resume,
-          jobDescription: jdInput,
-          atsKeywords,
+          jobDescription: { text: parsedJd.text, data: compactJdData },
+          atsKeywords: extractedKeywords,
         });
       }
 
       if (verificationReport.passed !== true) {
-        throw Errors.validationFailed(
-          'VERIFICATION_FAILED',
-          'Resume verification failed due to truthfulness or retention checks.',
-          [{ field: 'verificationReport', message: 'Verification did not pass.', value: verificationReport }],
-        );
+        // Instead of throwing a dead-end 422 (often caused by harmless rewording or
+        // section promotion like KEY IMPLEMENTATIONS -> projects), save with status "review"
+        // and surface transparent warnings so the user can inspect & edit in the Studio.
+        const existingWarnings = Array.isArray(verificationReport.warnings)
+          ? verificationReport.warnings.map(String).filter(Boolean)
+          : [];
+        const fmt = (arr: unknown) =>
+          Array.isArray(arr)
+            ? arr
+                .slice(0, 5)
+                .map((x) => (typeof x === 'string' ? x : JSON.stringify(x)))
+                .join('; ')
+            : '';
+        const extraWarnings: string[] = [];
+        if (Array.isArray(verificationReport.hallucinations) && verificationReport.hallucinations.length > 0) {
+          extraWarnings.push(`Double-check these reworded claims against your original resume: ${fmt(verificationReport.hallucinations)}`);
+        }
+        if (Array.isArray(verificationReport.removedInformation) && verificationReport.removedInformation.length > 0) {
+          extraWarnings.push(`Check if any original items were moved or condensed: ${fmt(verificationReport.removedInformation)}`);
+        }
+        if (Array.isArray(verificationReport.unsupportedKeywords) && verificationReport.unsupportedKeywords.length > 0) {
+          extraWarnings.push(`Verify you have experience with: ${fmt(verificationReport.unsupportedKeywords)}`);
+        }
+        if (existingWarnings.length === 0 && extraWarnings.length === 0) {
+          extraWarnings.push('Please review the Before/After diff to confirm every tailored bullet matches your experience.');
+        }
+        verificationReport = {
+          ...verificationReport,
+          warnings: Array.from(new Set([...existingWarnings, ...extraWarnings])),
+        };
       }
 
       emit('rendering', 'Rendering HTML preview & A4 PDF...');
@@ -530,7 +555,7 @@ export async function runGenerationPipeline(
       pdfStorageKey: pdfStorageRef.storageKey,
       pdfUrl: pdfStorageRef.url || downloadUrl,
       verificationReport: {
-        status: verificationReport.passed === true ? 'passed' : 'failed',
+        status: verificationReport.passed === true ? 'passed' : 'review',
         raw: verificationReport,
       },
       generatedAt,

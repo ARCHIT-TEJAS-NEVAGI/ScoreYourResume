@@ -245,11 +245,11 @@ export function ResultView({ detail, onUpdated }: ResultViewProps) {
                     className={`inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-medium rounded-full border ${
                       verification.passed
                         ? 'bg-forest-soft text-forest border-forest-border'
-                        : 'bg-terracotta-soft text-terracotta-dark border-terracotta-border'
+                        : 'bg-ochre-soft text-ochre border-ochre-border'
                     }`}
                   >
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    {verification.passed ? 'Verified Truthful' : 'Verification Failed'}
+                    {verification.passed ? 'Verified Truthful' : 'Needs Quick Review'}
                   </span>
                 )}
               </div>

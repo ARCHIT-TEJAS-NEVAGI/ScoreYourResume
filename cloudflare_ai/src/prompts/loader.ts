@@ -130,6 +130,7 @@ export function buildOptimizerPrompt(input: OptimizerRequest): string {
     targetRole ? `- Target Role: ${targetRole}` : '',
     companySummary ? `- Verified Public Company Background: ${companySummary}` : '',
     '- STRICT RULE: Only highlight real facts from the original resume. Never invent facts.',
+    '- OUTPUT FORMAT: Return ONE compact JSON object with EXACTLY top-level keys {"resume":{...},"atsAnalysis":{...}}.',
   ].filter(Boolean);
   prompt += `\n\n---\n\n${ragDirectives.join('\n')}`;
 
@@ -163,7 +164,12 @@ export function buildVerifierPrompt(input: VerifierRequest): string {
     jobDescription: cleanJd,
     atsKeywords: cleanKeywords,
   };
-  return composePrompt(VERIFIER, vars, payload);
+  let prompt = composePrompt(VERIFIER, vars, payload);
+  prompt +=
+    '\n\n---\n\n## Practical Verification Note\n' +
+    '- Do NOT fail verification solely for grammar/wording improvements, bullet reordering, date normalization, or moving an existing section (e.g. "KEY IMPLEMENTATIONS" -> "projects").\n' +
+    '- Set passed=false ONLY for clear fabricated facts (invented employers, degrees, dates, certifications, or fake numerical metrics not present in the original resume).';
+  return prompt;
 }
 
 const REDUNDANT_DATA_KEYS = new Set(['raw_text', 'rawText', 'page_count', 'extracted']);

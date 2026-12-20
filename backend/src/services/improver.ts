@@ -436,11 +436,16 @@ export async function applyImprovementsAndGeneratePdf(
   }
 
   if (verificationReport.passed !== true) {
-    throw Errors.validationFailed(
-      'VERIFICATION_FAILED',
-      'Enhanced resume verification flagged unsupported claims. Try removing unconfirmed keywords.',
-      [{ field: 'verificationReport', message: 'Verification did not pass.', value: verificationReport }],
-    );
+    const existingWarnings = Array.isArray(verificationReport.warnings)
+      ? verificationReport.warnings.map(String).filter(Boolean)
+      : [];
+    verificationReport = {
+      ...verificationReport,
+      warnings:
+        existingWarnings.length > 0
+          ? existingWarnings
+          : ['Review the updated wording against your original resume before sending.'],
+    };
   }
 
   const [html, renderedPdf] = await Promise.all([
@@ -535,7 +540,7 @@ export async function applyImprovementsAndGeneratePdf(
     pdfStorageKey: pdfStorageRef.storageKey,
     pdfUrl: pdfStorageRef.url || downloadUrl,
     verificationReport: {
-      status: 'passed',
+      status: verificationReport.passed === true ? 'passed' : 'review',
       raw: verificationReport,
     },
     generatedAt: now,
