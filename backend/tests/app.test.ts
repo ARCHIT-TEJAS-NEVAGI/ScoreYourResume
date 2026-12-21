@@ -953,8 +953,8 @@ describe('backend HTTP API', () => {
       jobTitle: 'Python Engineer',
       location: 'Remote',
       descriptionText:
-        'Acme Labs is hiring a Python Engineer to design FastAPI services, PostgreSQL schemas, Docker deployments, and automated CI/CD pipelines across our core platform.',
-      charCount: 162,
+        'About the Role: Acme Labs is hiring a Python Engineer to design FastAPI services, PostgreSQL schemas, Docker deployments, and automated CI/CD pipelines across our core platform. Responsibilities include building APIs, optimizing queries, mentoring peers, and collaborating with product engineers. Qualifications: 2+ years of Python experience, SQL, Docker, and cloud deployment.',
+      charCount: 382,
     }));
 
     const found = await autoFindJobDescription({
@@ -1009,6 +1009,70 @@ describe('backend HTTP API', () => {
     if (!walled.found) {
       expect(walled.candidates).toHaveLength(1);
       expect(walled.candidates[0].manualOnly).toBe(true);
+    }
+
+    // 4. Rejects search-results / taken-down Google Careers pages and selects a real single JD
+    const googleResult = await autoFindJobDescription({
+      companyName: 'Google',
+      jobTitle: 'Data Science',
+      tavilyApiKey: 'tvly-test-key',
+      skipCache: true,
+      fetchImpl: vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            results: [
+              {
+                title: 'Search Jobs — Google Careers',
+                url: 'https://www.google.com/about/careers/applications/jobs/results/?q=Data+Science',
+                content: '2,639 jobs matched. Showing 1 to 20 of 2639 rows.',
+                score: 0.99,
+              },
+              {
+                title: 'Data Scientist — Google Careers (Expired)',
+                url: 'https://www.google.com/about/careers/applications/jobs/results/111111-old-role',
+                content: 'Job not found. This job may have been taken down.',
+                score: 0.95,
+              },
+              {
+                title: 'Data Scientist, Search — Google',
+                url: 'https://www.google.com/about/careers/applications/jobs/results/999999-data-scientist-search',
+                content: 'Minimum qualifications: BS in Statistics, CS, or Data Science. Responsibilities: analyze large-scale datasets.',
+                score: 0.88,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ) as unknown as typeof fetch,
+      scrapeImpl: vi.fn(async (url: string) => {
+        if (url.includes('111111-old-role')) {
+          return {
+            url,
+            source: 'html-content' as const,
+            companyName: 'Google',
+            jobTitle: 'Job Search',
+            location: '',
+            descriptionText:
+              'Careers home Home work_outline Jobs expand_more 2,639 jobs matched Back to jobs search Job not found. This job may have been taken down. Search again.',
+            charCount: 150,
+          };
+        }
+        return {
+          url,
+          source: 'html-content' as const,
+          companyName: 'Google',
+          jobTitle: 'Data Scientist, Search',
+          location: 'Bengaluru, India',
+          descriptionText:
+            'Minimum qualifications: Bachelor degree in Data Science, Statistics, or Computer Science. Experience with Python, SQL, and statistical modeling. Responsibilities: Work with engineering and product teams to design experiments, analyze large datasets, and build predictive models that improve Search quality across global users.',
+          charCount: 330,
+        };
+      }),
+    });
+    expect(googleResult.found).toBe(true);
+    if (googleResult.found) {
+      expect(googleResult.posting.url).toContain('999999-data-scientist-search');
+      expect(googleResult.posting.jobTitle).toBe('Data Scientist, Search');
     }
   });
 });

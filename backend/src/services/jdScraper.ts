@@ -170,20 +170,36 @@ function decodeHtmlEntities(input: string): string {
 
 function htmlToCleanText(html: string): string {
   let text = html;
-  // Remove non-content tags completely
+  // Remove non-content tags, UI chrome, and icon ligature elements completely
   text = text.replace(/<!--[\s\S]*?-->/g, ' ');
-  text = text.replace(/<(script|style|noscript|svg|canvas|iframe|header|footer|nav|aside)[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+  text = text.replace(
+    /<(script|style|noscript|svg|canvas|iframe|header|footer|nav|aside|button|select|form|mat-icon)[^>]*>[\s\S]*?<\/\1>/gi,
+    ' ',
+  );
+  // Strip Material Icon / Font Awesome icon tags whose text leaks as ligatures (e.g. "work_outline")
+  text = text.replace(
+    /<(i|span)[^>]+class=["'][^"']*(?:material-icons|material-symbols|google-symbols|fa-)[^"']*["'][^>]*>[\s\S]*?<\/\1>/gi,
+    ' ',
+  );
   // Convert structural tags to clean line breaks / bullets
   text = text.replace(/<li[^>]*>/gi, '\n• ');
   text = text.replace(/<\/(p|div|section|article|h[1-6]|tr|li|ul|ol|blockquote)>/gi, '\n');
   text = text.replace(/<br\s*\/?>/gi, '\n');
   text = text.replace(/<[^>]+>/g, ' ');
   text = decodeHtmlEntities(text);
-  // Normalize whitespace while preserving paragraph structure
+  // Normalize whitespace while preserving paragraph structure and dropping icon/nav tokens
   const lines = text
     .split(/\r?\n/)
-    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
-    .filter((line) => line.length > 0);
+    .map((line) =>
+      line
+        .replace(
+          /\b(?:work_outline|expand_more|expand_less|arrow_back|arrow_forward|navigate_next|navigate_before|person_outline|noogler_hat|keyboard_arrow_down|more_vert)\b/gi,
+          ' ',
+        )
+        .replace(/[ \t]+/g, ' ')
+        .trim(),
+    )
+    .filter((line) => line.length > 0 && !/^[a-z0-9]+_[a-z0-9_]+$/i.test(line));
   const deduped: string[] = [];
   for (const line of lines) {
     if (deduped[deduped.length - 1] !== line) deduped.push(line);

@@ -43,8 +43,8 @@ interface CacheEntry {
 }
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const MIN_SCRAPED_JD_CHARS = 120;
-const MAX_SCRAPE_ATTEMPTS = 3;
+const MIN_SCRAPED_JD_CHARS = 220;
+const MAX_SCRAPE_ATTEMPTS = 5;
 const cache = new Map<string, CacheEntry>();
 
 const ATS_HOSTS_RE =
@@ -52,6 +52,61 @@ const ATS_HOSTS_RE =
 
 const LOGIN_WALLED_HOSTS_RE =
   /(?:linkedin\.com|glassdoor\.|naukri\.com|indeed\.com|ziprecruiter\.com|foundit\.in|monster\.com|ambitionbox\.com)/i;
+
+// Generic search-results / directory pages that list dozens of jobs instead of one posting
+const SEARCH_LISTING_URL_RE =
+  /(?:\/jobs\/results\/?(?:[?#]|$)|\/search-results\/?(?:[?#]|$)|\/jobs\/?\?(?:.*&)?(?:q|query|search|keyword|location)=|\/careers\/?(?:[?#]|$)|\/jobs\/?(?:[?#]|$)|\/open-positions\/?(?:[?#]|$))/i;
+
+const DEAD_OR_EXPIRED_RE =
+  /(?:job\s+not\s+found|this\s+job\s+may\s+have\s+been\s+taken\s+down|no\s+longer\s+accepting\s+applications|position\s+has\s+been\s+filled|this\s+(?:job|role|posting)\s+(?:has\s+expired|is\s+closed|is\s+no\s+longer\s+available)|sorry,\s+this\s+job\s+is\s+not\s+available|404\s*[-–—]?\s*page\s+not\s+found)/i;
+
+const SEARCH_RESULTS_CHROME_RE =
+  /(?:\b\d[\d,]*\s+jobs?\s+matched\b|\bshowing\s+1\s+to\s+\d+\s+of\s+\d+\b|\bgo\s+to\s+next\s+page\b|\bback\s+to\s+jobs?\s+search\b|\bsearch\s+results\s+for\b)/i;
+
+const JD_SECTION_SIGNALS: RegExp[] = [
+  /\bresponsibilities\b/i,
+  /\bqualifications\b/i,
+  /\brequirements\b/i,
+  /\bminimum\s+qualifications\b/i,
+  /\bpreferred\s+qualifications\b/i,
+  /\bwhat\s+you(?:'|’)ll\s+do\b/i,
+  /\babout\s+the\s+(?:job|role|position|team)\b/i,
+  /\bwhat\s+we(?:'|’)re\s+looking\s+for\b/i,
+  /\byou\s+will\b/i,
+  /\bexperience\s+(?:with|in)\b/i,
+  /\bbachelor(?:'|’)?s\b|\bmaster(?:'|’)?s\b|\bdegree\b/i,
+  /\bbenefits\b|\bcompensation\b|\bsalary\b/i,
+  /\bkey\s+skills\b|\btechnical\s+skills\b|\bmust\s+have\b/i,
+];
+
+function looksLikeDeadOrListingPage(text: string): boolean {
+  if (DEAD_OR_EXPIRED_RE.test(text)) return true;
+  if (SEARCH_RESULTS_CHROME_RE.test(text)) return true;
+  const navIconHits = (
+    text.match(
+      /\b(?:work_outline|expand_more|arrow_back|navigate_next|person_outline|noogler_hat)\b/gi,
+    ) || []
+  ).length;
+  if (navIconHits >= 3) return true;
+  return false;
+}
+
+function hasJdStructure(text: string): boolean {
+  let hits = 0;
+  for (const re of JD_SECTION_SIGNALS) {
+    if (re.test(text)) hits += 1;
+    if (hits >= 2) return true;
+  }
+  return false;
+}
+
+function isSearchListingUrl(url: string): boolean {
+  // Note: Google detail pages have /jobs/results/<numeric-id>-slug (NOT bare /jobs/results/?q=...)
+  if (/google\.com\/about\/careers\/applications\/jobs\/results\/\d+/i.test(url)) {
+    return false;
+  }
+  return SEARCH_LISTING_URL_RE.test(url);
+}
 
 const MATCH_STOPWORDS = new Set([
   'the', 'and', 'for', 'with', 'inc', 'ltd', 'llc', 'pvt', 'private', 'limited',
@@ -103,13 +158,21 @@ function scoreCandidate(
 
   if (ATS_HOSTS_RE.test(item.url)) score += 18;
   if (/(?:\/jobs?\/|\/careers?\/|\/positions?\/|\/openings?\/)/i.test(item.url)) score += 10;
+  if (isSearchListingUrl(item.url)) score -= 35;
   if (LOGIN_WALLED_HOSTS_RE.test(item.url)) score -= 8;
+  if (DEAD_OR_EXPIRED_RE.test(`${item.title} ${item.snippet}`)) score -= 40;
+  if (SEARCH_RESULTS_CHROME_RE.test(`${item.title} ${item.snippet}`)) score -= 30;
+  // Boost URLs that look like a single job posting detail page (numeric ID / UUID / slug)
+  if (/\/(?:jobs?|positions?|openings?|results)\/(?:\d{4,}|[a-f0-9-]{8,})/i.test(item.url)) {
+    score += 12;
+  }
 
   for (const tok of companyTokens) {
     if (hay.includes(tok)) score += 6;
   }
   for (const tok of roleTokens) {
-    if (hay.includes(tok)) score += 5;
+    if (item.title.toLowerCase().includes(tok)) score += 7;
+    else if (hay.includes(tok)) score += 4;
   }
   return score;
 }
@@ -120,11 +183,40 @@ function isRelevantScrapedJd(
   roleTokens: string[],
 ): boolean {
   if (posting.charCount < MIN_SCRAPED_JD_CHARS) return false;
-  const hay = `${posting.companyName} ${posting.jobTitle} ${posting.descriptionText}`.toLowerCase();
-  const hasCompany = companyTokens.length === 0 || companyTokens.some((t) => hay.includes(t));
-  const hasRole = roleTokens.length === 0 || roleTokens.some((t) => hay.includes(t));
-  // Require at least one signal from role or company so generic cookie/error pages are rejected
-  return hasCompany || hasRole;
+  if (looksLikeDeadOrListingPage(posting.descriptionText)) return false;
+
+  const isStructuredSource =
+    posting.source === 'greenhouse-api' ||
+    posting.source === 'lever-api' ||
+    posting.source === 'ashby-api' ||
+    posting.source === 'json-ld';
+
+  // For plain HTML fallback, strictly require real JD sections so nav/listing pages never slip through
+  if (!isStructuredSource && !hasJdStructure(posting.descriptionText)) {
+    return false;
+  }
+
+  const titleAndCompany = `${posting.companyName} ${posting.jobTitle}`.toLowerCase();
+  const fullText = `${titleAndCompany} ${posting.descriptionText}`.toLowerCase();
+  const companyMatched =
+    companyTokens.length === 0 || companyTokens.some((t) => fullText.includes(t));
+
+  if (roleTokens.length === 0) return companyMatched;
+
+  // Require strong role-token coverage (prevents returning an unrelated role from the same company)
+  const matchedInTitle = roleTokens.filter((t) => titleAndCompany.includes(t)).length;
+  const matchedInBody = roleTokens.filter((t) => fullText.includes(t)).length;
+  const minNeeded = Math.max(1, Math.ceil(roleTokens.length * 0.5));
+  const roleMatched =
+    matchedInTitle >= minNeeded ||
+    (matchedInBody >= roleTokens.length && matchedInBody >= 1) ||
+    // Handle close stems like "science" <-> "scientist"
+    roleTokens.filter((t) => {
+      const stem = t.length >= 5 ? t.slice(0, t.length - 2) : t;
+      return stem.length >= 4 && fullText.includes(stem);
+    }).length >= minNeeded;
+
+  return companyMatched && roleMatched;
 }
 
 export function clearAutoFindCache(): void {
@@ -167,7 +259,7 @@ export async function autoFindJobDescription(params: {
   const doFetch = params.fetchImpl || fetch;
   const doScrape = params.scrapeImpl || scrapeJobPostingFromUrl;
 
-  const query = `"${company}" "${role}" job description apply`;
+  const query = `"${company}" "${role}" ("responsibilities" OR "qualifications" OR "requirements")`;
   let res: Response;
   try {
     res = await doFetch('https://api.tavily.com/search', {
@@ -179,7 +271,7 @@ export async function autoFindJobDescription(params: {
       body: JSON.stringify({
         query,
         search_depth: 'basic',
-        max_results: 6,
+        max_results: 8,
         include_answer: false,
         include_raw_content: false,
       }),
@@ -254,7 +346,9 @@ export async function autoFindJobDescription(params: {
     manualOnly: x.manualOnly,
   });
 
-  const scrapable = normalized.filter((c) => !c.manualOnly).slice(0, MAX_SCRAPE_ATTEMPTS);
+  const scrapable = normalized
+    .filter((c) => !c.manualOnly && !isSearchListingUrl(c.url))
+    .slice(0, MAX_SCRAPE_ATTEMPTS);
   for (const cand of scrapable) {
     try {
       const posting = await doScrape(cand.url);
