@@ -178,6 +178,15 @@ export interface ScrapedJobPosting {
   charCount: number;
 }
 
+export interface AutoFindFilters {
+  location?: string;
+  workMode?: '' | 'remote' | 'hybrid' | 'onsite';
+  experienceLevel?: '' | 'fresher' | 'entry' | 'mid' | 'senior' | 'lead';
+  employmentType?: '' | 'full-time' | 'part-time' | 'contract' | 'internship';
+  postedWithin?: '' | 'day' | 'week' | 'month';
+  exactCompanyMatch?: boolean;
+}
+
 export interface AutoFindCandidate {
   title: string;
   url: string;

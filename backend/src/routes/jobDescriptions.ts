@@ -10,6 +10,10 @@ import { ScrapeError, scrapeJobPostingFromUrl } from '../services/jdScraper.js';
 import {
   AutoFindConfigError,
   autoFindJobDescription,
+  type AutoFindEmploymentType,
+  type AutoFindExperience,
+  type AutoFindPostedWithin,
+  type AutoFindWorkMode,
 } from '../services/tavilyJdFinder.js';
 import type { JobDescriptionDoc } from '../types.js';
 import { isDemoUser } from '../utils/demo.js';
@@ -181,10 +185,30 @@ export function createJobDescriptionsRouter(config: Config, store: MongoStore): 
         return next(Errors.invalidRequest('Company name and job title must be under 160 characters.'));
       }
 
+      const ALLOWED_WORK_MODES = new Set(['', 'remote', 'hybrid', 'onsite']);
+      const ALLOWED_EXPERIENCE = new Set(['', 'fresher', 'entry', 'mid', 'senior', 'lead']);
+      const ALLOWED_EMP_TYPES = new Set(['', 'full-time', 'part-time', 'contract', 'internship']);
+      const ALLOWED_POSTED = new Set(['', 'day', 'week', 'month']);
+
+      const rawWorkMode = typeof req.body?.workMode === 'string' ? req.body.workMode.trim().toLowerCase() : '';
+      const rawExp = typeof req.body?.experienceLevel === 'string' ? req.body.experienceLevel.trim().toLowerCase() : '';
+      const rawEmp = typeof req.body?.employmentType === 'string' ? req.body.employmentType.trim().toLowerCase() : '';
+      const rawPosted = typeof req.body?.postedWithin === 'string' ? req.body.postedWithin.trim().toLowerCase() : '';
+      const location = typeof req.body?.location === 'string' ? req.body.location.trim().slice(0, 120) : '';
+      const exactCompanyMatch = req.body?.exactCompanyMatch !== false;
+
       const result = await autoFindJobDescription({
         companyName,
         jobTitle,
         tavilyApiKey: config.tavilyApiKey,
+        filters: {
+          location,
+          workMode: (ALLOWED_WORK_MODES.has(rawWorkMode) ? rawWorkMode : '') as AutoFindWorkMode,
+          experienceLevel: (ALLOWED_EXPERIENCE.has(rawExp) ? rawExp : '') as AutoFindExperience,
+          employmentType: (ALLOWED_EMP_TYPES.has(rawEmp) ? rawEmp : '') as AutoFindEmploymentType,
+          postedWithin: (ALLOWED_POSTED.has(rawPosted) ? rawPosted : '') as AutoFindPostedWithin,
+          exactCompanyMatch,
+        },
       });
 
       res.json({

@@ -1,5 +1,6 @@
 import type {
   AnalyticsSummary,
+  AutoFindFilters,
   AutoFindJdResponse,
   CoverLetterData,
   DensityKey,
@@ -411,11 +412,12 @@ export async function importJobDescriptionFromUrl(url: string): Promise<ScrapedJ
 export async function autoFindJobDescription(
   companyName: string,
   jobTitle: string,
+  filters: AutoFindFilters = {},
 ): Promise<AutoFindJdResponse> {
   return apiFetch<AutoFindJdResponse>('/api/job-description/auto-find', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ companyName, jobTitle }),
+    body: JSON.stringify({ companyName, jobTitle, ...filters }),
   });
 }
 

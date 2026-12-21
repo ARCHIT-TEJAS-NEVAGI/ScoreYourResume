@@ -25,6 +25,7 @@ import {
 } from '../api';
 import type {
   AutoFindCandidate,
+  AutoFindFilters,
   DensityKey,
   GeneratedResumeDetail,
   ResumeItem,
@@ -106,6 +107,12 @@ export function StudioView({
     candidates: AutoFindCandidate[];
   } | null>(null);
   const [autoFindAlternatives, setAutoFindAlternatives] = useState<AutoFindCandidate[]>([]);
+  const [autoLocation, setAutoLocation] = useState('');
+  const [autoWorkMode, setAutoWorkMode] = useState<AutoFindFilters['workMode']>('');
+  const [autoExperience, setAutoExperience] = useState<AutoFindFilters['experienceLevel']>('');
+  const [autoEmploymentType, setAutoEmploymentType] = useState<AutoFindFilters['employmentType']>('');
+  const [autoPostedWithin, setAutoPostedWithin] = useState<AutoFindFilters['postedWithin']>('');
+  const [autoExactCompany, setAutoExactCompany] = useState(true);
 
   const [companyName, setCompanyName] = useState('');
   const [jobTitle, setJobTitle] = useState('');
@@ -269,7 +276,16 @@ export function StudioView({
     }
   }
 
-  const currentRoleKey = `${companyName.trim().toLowerCase()}|${jobTitle.trim().toLowerCase()}`;
+  const currentRoleKey = [
+    companyName.trim().toLowerCase(),
+    jobTitle.trim().toLowerCase(),
+    autoLocation.trim().toLowerCase(),
+    autoWorkMode || '',
+    autoExperience || '',
+    autoEmploymentType || '',
+    autoPostedWithin || '',
+    autoExactCompany ? 'exact' : 'broad',
+  ].join('|');
   const isAutoFindDisabled = Boolean(
     autoFindDisabledKey && autoFindDisabledKey === currentRoleKey,
   );
@@ -287,7 +303,14 @@ export function StudioView({
     setAutoFindAlternatives([]);
     setAutoFinding(true);
     try {
-      const result = await autoFindJobDescription(cleanCompany, cleanRole);
+      const result = await autoFindJobDescription(cleanCompany, cleanRole, {
+        location: autoLocation.trim() || undefined,
+        workMode: autoWorkMode || undefined,
+        experienceLevel: autoExperience || undefined,
+        employmentType: autoEmploymentType || undefined,
+        postedWithin: autoPostedWithin || undefined,
+        exactCompanyMatch: autoExactCompany,
+      });
       if (result.found) {
         setJdText(result.posting.descriptionText);
         setImportedMeta({
@@ -299,9 +322,9 @@ export function StudioView({
         setAutoFindAlternatives(result.alternatives || []);
         setAutoFindDisabledKey(null);
       } else {
-        setAutoFindDisabledKey(`${cleanCompany.toLowerCase()}|${cleanRole.toLowerCase()}`);
+        setAutoFindDisabledKey(currentRoleKey);
         setAutoFindNotice({
-          message: `${result.reason} Auto-Find has been disabled for "${cleanRole}" at "${cleanCompany}". Please provide the JD using one of the 3 options below (Paste Text, Upload File, or Import Link).`,
+          message: `${result.reason} Auto-Find has been disabled for "${cleanRole}" at "${cleanCompany}" with these filters. Change the role/filters to retry, or provide the JD using one of the 3 options below (Paste Text, Upload File, or Import Link).`,
           candidates: result.candidates || [],
         });
         setJdMode('text');
@@ -311,7 +334,7 @@ export function StudioView({
         err instanceof ApiClientError
           ? err.message
           : 'Auto-Find JD is unavailable right now.';
-      setAutoFindDisabledKey(`${cleanCompany.toLowerCase()}|${cleanRole.toLowerCase()}`);
+      setAutoFindDisabledKey(currentRoleKey);
       setAutoFindNotice({
         message: `${message} Auto-Find has been disabled for this role — please use Paste Text, Upload File, or Import Link.`,
         candidates: [],
@@ -621,6 +644,97 @@ export function StudioView({
                   )}
                 </button>
               </div>
+
+              {/* Optional job-portal search filters */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-2 border-t border-forest-border/50">
+                <div>
+                  <label className="block text-[10px] font-mono uppercase tracking-[0.08em] text-ink-muted mb-1">
+                    Location (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={autoLocation}
+                    onChange={(e) => setAutoLocation(e.target.value)}
+                    placeholder="e.g. Bengaluru, London"
+                    className="w-full px-2.5 py-2 rounded-lg border border-rule bg-cream text-xs text-ink focus:outline-none focus:border-ink transition"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono uppercase tracking-[0.08em] text-ink-muted mb-1">
+                    Work Mode
+                  </label>
+                  <select
+                    value={autoWorkMode}
+                    onChange={(e) => setAutoWorkMode(e.target.value as AutoFindFilters['workMode'])}
+                    className="w-full px-2.5 py-2 rounded-lg border border-rule bg-cream text-xs text-ink focus:outline-none focus:border-ink transition"
+                  >
+                    <option value="">Any mode</option>
+                    <option value="remote">Remote</option>
+                    <option value="hybrid">Hybrid</option>
+                    <option value="onsite">On-site</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono uppercase tracking-[0.08em] text-ink-muted mb-1">
+                    Experience Level
+                  </label>
+                  <select
+                    value={autoExperience}
+                    onChange={(e) => setAutoExperience(e.target.value as AutoFindFilters['experienceLevel'])}
+                    className="w-full px-2.5 py-2 rounded-lg border border-rule bg-cream text-xs text-ink focus:outline-none focus:border-ink transition"
+                  >
+                    <option value="">Any level</option>
+                    <option value="fresher">Internship / Fresher</option>
+                    <option value="entry">Entry (0–2 yrs)</option>
+                    <option value="mid">Mid (2–5 yrs)</option>
+                    <option value="senior">Senior (5–8 yrs)</option>
+                    <option value="lead">Lead / Staff (8+ yrs)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono uppercase tracking-[0.08em] text-ink-muted mb-1">
+                    Job Type
+                  </label>
+                  <select
+                    value={autoEmploymentType}
+                    onChange={(e) => setAutoEmploymentType(e.target.value as AutoFindFilters['employmentType'])}
+                    className="w-full px-2.5 py-2 rounded-lg border border-rule bg-cream text-xs text-ink focus:outline-none focus:border-ink transition"
+                  >
+                    <option value="">Any type</option>
+                    <option value="full-time">Full-time</option>
+                    <option value="part-time">Part-time</option>
+                    <option value="contract">Contract</option>
+                    <option value="internship">Internship</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono uppercase tracking-[0.08em] text-ink-muted mb-1">
+                    Posted Within
+                  </label>
+                  <select
+                    value={autoPostedWithin}
+                    onChange={(e) => setAutoPostedWithin(e.target.value as AutoFindFilters['postedWithin'])}
+                    className="w-full px-2.5 py-2 rounded-lg border border-rule bg-cream text-xs text-ink focus:outline-none focus:border-ink transition"
+                  >
+                    <option value="">Any time</option>
+                    <option value="day">Past 24 hours</option>
+                    <option value="week">Past week</option>
+                    <option value="month">Past month</option>
+                  </select>
+                </div>
+              </div>
+
+              <label className="inline-flex items-center gap-2 text-[11px] text-ink-soft cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoExactCompany}
+                  onChange={(e) => setAutoExactCompany(e.target.checked)}
+                  className="rounded border-rule accent-forest"
+                />
+                <span>
+                  Exact employer match <span className="text-ink-muted">(prevents e.g. MUFG roles with &ldquo;Microsoft&rdquo; in the title from matching Microsoft)</span>
+                </span>
+              </label>
               {importedMeta && (
                 <div className="flex flex-wrap items-center gap-2 text-xs text-forest bg-cream border border-forest-border rounded-lg px-3 py-2">
                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />

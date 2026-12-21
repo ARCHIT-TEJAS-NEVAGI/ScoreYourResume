@@ -1,5 +1,19 @@
 import { scrapeJobPostingFromUrl, type ScrapedJobPosting } from './jdScraper.js';
 
+export type AutoFindWorkMode = '' | 'remote' | 'hybrid' | 'onsite';
+export type AutoFindExperience = '' | 'fresher' | 'entry' | 'mid' | 'senior' | 'lead';
+export type AutoFindEmploymentType = '' | 'full-time' | 'part-time' | 'contract' | 'internship';
+export type AutoFindPostedWithin = '' | 'day' | 'week' | 'month';
+
+export interface AutoFindFilters {
+  location?: string;
+  workMode?: AutoFindWorkMode;
+  experienceLevel?: AutoFindExperience;
+  employmentType?: AutoFindEmploymentType;
+  postedWithin?: AutoFindPostedWithin;
+  exactCompanyMatch?: boolean;
+}
+
 export interface AutoFindCandidate {
   title: string;
   url: string;
@@ -154,10 +168,25 @@ function tokensOf(text: string): string[] {
   );
 }
 
+const EXPERIENCE_TERMS: Record<Exclude<AutoFindExperience, ''>, string> = {
+  fresher: 'fresher OR intern OR graduate',
+  entry: '"0-2" OR "entry level" OR junior',
+  mid: '"2-5" OR "3+" OR "mid level"',
+  senior: 'senior OR "5+"',
+  lead: 'lead OR staff OR principal OR "8+"',
+};
+
+const WORK_MODE_TERMS: Record<Exclude<AutoFindWorkMode, ''>, string> = {
+  remote: 'remote',
+  hybrid: 'hybrid',
+  onsite: 'onsite OR "on-site"',
+};
+
 function scoreCandidate(
   item: { title: string; url: string; snippet: string; tavilyScore: number },
   companyTokens: string[],
   roleTokens: string[],
+  filters: AutoFindFilters = {},
 ): number {
   const hay = `${item.title} ${item.url} ${item.snippet}`.toLowerCase();
   let score = item.tavilyScore * 10;
@@ -175,20 +204,60 @@ function scoreCandidate(
     score += 12;
   }
 
+  // Strongly boost official company domains when URL hostname contains company token
+  const host = getDomain(item.url);
   for (const tok of companyTokens) {
-    if (hay.includes(tok)) score += 6;
+    if (host.includes(tok)) score += 14;
+    else if (hay.includes(tok)) score += 6;
   }
   for (const tok of roleTokens) {
     if (item.title.toLowerCase().includes(tok)) score += 7;
     else if (hay.includes(tok)) score += 4;
   }
+  if (filters.location) {
+    for (const locTok of tokensOf(filters.location)) {
+      if (hay.includes(locTok)) score += 8;
+    }
+  }
+  if (filters.workMode && hay.includes(filters.workMode === 'onsite' ? 'on-site' : filters.workMode)) {
+    score += 6;
+  }
+  if (filters.employmentType && hay.includes(filters.employmentType.replace('-', ' '))) {
+    score += 4;
+  }
   return score;
+}
+
+function isEmployerMatch(posting: ScrapedJobPosting, companyTokens: string[]): boolean {
+  if (companyTokens.length === 0) return true;
+  const employer = (posting.companyName || '').toLowerCase();
+  const host = getDomain(posting.url);
+  // Official ATS board paths (e.g. boards.greenhouse.io/<company>/jobs/...)
+  const pathFirst = (() => {
+    try {
+      return new URL(posting.url).pathname.split('/').filter(Boolean)[0]?.toLowerCase() || '';
+    } catch {
+      return '';
+    }
+  })();
+
+  // If the hostname or ATS board path clearly matches, it's definitely the right employer
+  if (companyTokens.some((t) => host.includes(t) || pathFirst.includes(t))) {
+    return true;
+  }
+  // If structured companyName exists, require it to actually match the requested company
+  // (prevents returning an MUFG posting whose title happens to contain "Microsoft").
+  if (employer && employer.length >= 2) {
+    return companyTokens.some((t) => employer.includes(t));
+  }
+  return false;
 }
 
 function isRelevantScrapedJd(
   posting: ScrapedJobPosting,
   companyTokens: string[],
   roleTokens: string[],
+  exactCompanyMatch = true,
 ): boolean {
   if (posting.charCount < MIN_SCRAPED_JD_CHARS) return false;
   if (looksLikeDeadOrListingPage(posting.descriptionText)) return false;
@@ -206,8 +275,11 @@ function isRelevantScrapedJd(
 
   const titleAndCompany = `${posting.companyName} ${posting.jobTitle}`.toLowerCase();
   const fullText = `${titleAndCompany} ${posting.descriptionText}`.toLowerCase();
-  const companyMatched =
-    companyTokens.length === 0 || companyTokens.some((t) => fullText.includes(t));
+  const companyMatched = exactCompanyMatch
+    ? isEmployerMatch(posting, companyTokens) ||
+      // Fallback for plain HTML pages without a clear employer field
+      (!posting.companyName && (companyTokens.length === 0 || companyTokens.some((t) => fullText.includes(t))))
+    : companyTokens.length === 0 || companyTokens.some((t) => fullText.includes(t));
 
   if (roleTokens.length === 0) return companyMatched;
 
@@ -235,6 +307,7 @@ export async function autoFindJobDescription(params: {
   companyName: string;
   jobTitle: string;
   tavilyApiKey: string;
+  filters?: AutoFindFilters;
   fetchImpl?: typeof fetch;
   scrapeImpl?: (url: string) => Promise<ScrapedJobPosting>;
   skipCache?: boolean;
@@ -242,6 +315,14 @@ export async function autoFindJobDescription(params: {
   const company = cleanQueryPart(params.companyName);
   const role = cleanQueryPart(params.jobTitle);
   const apiKey = (params.tavilyApiKey || '').trim();
+  const filters: AutoFindFilters = {
+    location: cleanQueryPart(params.filters?.location || ''),
+    workMode: params.filters?.workMode || '',
+    experienceLevel: params.filters?.experienceLevel || '',
+    employmentType: params.filters?.employmentType || '',
+    postedWithin: params.filters?.postedWithin || '',
+    exactCompanyMatch: params.filters?.exactCompanyMatch !== false,
+  };
 
   if (!apiKey) {
     throw new AutoFindConfigError(
@@ -256,7 +337,16 @@ export async function autoFindJobDescription(params: {
     };
   }
 
-  const cacheKey = `${company.toLowerCase()}|${role.toLowerCase()}`;
+  const cacheKey = [
+    company.toLowerCase(),
+    role.toLowerCase(),
+    (filters.location || '').toLowerCase(),
+    filters.workMode,
+    filters.experienceLevel,
+    filters.employmentType,
+    filters.postedWithin,
+    filters.exactCompanyMatch ? 'exact' : 'broad',
+  ].join('|');
   if (!params.skipCache) {
     const cached = cache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
@@ -267,7 +357,27 @@ export async function autoFindJobDescription(params: {
   const doFetch = params.fetchImpl || fetch;
   const doScrape = params.scrapeImpl || scrapeJobPostingFromUrl;
 
-  const query = `"${company}" "${role}" ("responsibilities" OR "qualifications" OR "requirements")`;
+  const queryParts = [
+    `"${company}"`,
+    `"${role}"`,
+    filters.location ? `"${filters.location}"` : '',
+    filters.workMode ? `(${WORK_MODE_TERMS[filters.workMode]})` : '',
+    filters.experienceLevel ? `(${EXPERIENCE_TERMS[filters.experienceLevel]})` : '',
+    filters.employmentType ? `"${filters.employmentType}"` : '',
+    '("responsibilities" OR "qualifications" OR "requirements")',
+  ].filter(Boolean);
+  const query = queryParts.join(' ');
+  const bodyPayload: Record<string, unknown> = {
+    query,
+    search_depth: 'basic',
+    max_results: 8,
+    include_answer: false,
+    include_raw_content: false,
+  };
+  if (filters.postedWithin) {
+    bodyPayload.time_range = filters.postedWithin;
+  }
+
   let res: Response;
   try {
     res = await doFetch('https://api.tavily.com/search', {
@@ -276,13 +386,7 @@ export async function autoFindJobDescription(params: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
       },
-      body: JSON.stringify({
-        query,
-        search_depth: 'basic',
-        max_results: 8,
-        include_answer: false,
-        include_raw_content: false,
-      }),
+      body: JSON.stringify(bodyPayload),
     });
   } catch {
     return {
@@ -330,7 +434,7 @@ export async function autoFindJobDescription(params: {
         snippet,
         domain,
         manualOnly,
-        rank: scoreCandidate({ title, url, snippet, tavilyScore }, companyTokens, roleTokens),
+        rank: scoreCandidate({ title, url, snippet, tavilyScore }, companyTokens, roleTokens, filters),
       };
     })
     .filter((x): x is NonNullable<typeof x> => x !== null)
@@ -365,7 +469,7 @@ export async function autoFindJobDescription(params: {
   for (const cand of scrapable) {
     try {
       const posting = await doScrape(cand.url);
-      if (isRelevantScrapedJd(posting, companyTokens, roleTokens)) {
+      if (isRelevantScrapedJd(posting, companyTokens, roleTokens, filters.exactCompanyMatch)) {
         const companySummary =
           normalized.find((n) => n.snippet.length >= 40)?.snippet || null;
         const foundResult: AutoFindFoundResult = {

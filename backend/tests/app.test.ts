@@ -1124,5 +1124,76 @@ describe('backend HTTP API', () => {
     expect(cleaned).not.toContain('Oops! Something went wrong');
     expect(cleaned).not.toContain('Primerica');
     expect(cleaned).not.toContain('ACHL');
+
+    // 6. Exact employer match rejects MUFG role with "Microsoft" in title & passes real Microsoft posting
+    let capturedBody: Record<string, unknown> = {};
+    const filterResult = await autoFindJobDescription({
+      companyName: 'Microsoft',
+      jobTitle: 'AI Engineer',
+      tavilyApiKey: 'tvly-test-key',
+      skipCache: true,
+      filters: {
+        location: 'Bengaluru',
+        workMode: 'hybrid',
+        experienceLevel: 'entry',
+        employmentType: 'full-time',
+        postedWithin: 'month',
+        exactCompanyMatch: true,
+      },
+      fetchImpl: vi.fn(async (_url: string, init?: RequestInit) => {
+        capturedBody = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                title: 'Microsoft AI & Automation Engineer — MUFG',
+                url: 'https://mufgub.wd3.myworkdayjobs.com/en-US/MUFG/job/10075905-WD',
+                content: 'MUFG is hiring a Microsoft AI & Automation Engineer.',
+                score: 0.99,
+              },
+              {
+                title: 'AI Engineer — Microsoft Careers',
+                url: 'https://jobs.careers.microsoft.com/global/en/job/1234567/AI-Engineer',
+                content: 'Responsibilities: build Azure AI solutions. Qualifications: Python, SQL.',
+                score: 0.9,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }) as unknown as typeof fetch,
+      scrapeImpl: vi.fn(async (url: string) => {
+        if (url.includes('mufgub')) {
+          return {
+            url,
+            source: 'json-ld' as const,
+            companyName: 'MUFG',
+            jobTitle: 'Microsoft AI & Automation Engineer',
+            location: 'New York, NY',
+            descriptionText:
+              'MUFG is hiring a Microsoft AI & Automation Engineer to build Copilot Studio agents, Power Automate flows, and Azure AI Foundry pipelines in financial services. Required qualifications include Python, Dataverse, and REST APIs.',
+            charCount: 230,
+          };
+        }
+        return {
+          url,
+          source: 'json-ld' as const,
+          companyName: 'Microsoft',
+          jobTitle: 'AI Engineer',
+          location: 'Bengaluru, India',
+          descriptionText:
+            'Microsoft is hiring an AI Engineer in Bengaluru (hybrid, full-time). Responsibilities include building scalable Azure OpenAI services, RAG pipelines, and Python APIs. Minimum qualifications: Bachelor degree in CS and 0-2 years experience.',
+          charCount: 238,
+        };
+      }),
+    });
+    expect(capturedBody.time_range).toBe('month');
+    expect(String(capturedBody.query)).toContain('Bengaluru');
+    expect(String(capturedBody.query)).toContain('hybrid');
+    expect(filterResult.found).toBe(true);
+    if (filterResult.found) {
+      expect(filterResult.posting.companyName).toBe('Microsoft');
+      expect(filterResult.posting.url).toContain('microsoft.com');
+    }
   });
 });
