@@ -178,6 +178,29 @@ export interface ScrapedJobPosting {
   charCount: number;
 }
 
+export interface AutoFindCandidate {
+  title: string;
+  url: string;
+  snippet: string;
+  domain: string;
+  manualOnly: boolean;
+}
+
+export type AutoFindJdResponse =
+  | {
+      success: true;
+      found: true;
+      posting: ScrapedJobPosting;
+      alternatives: AutoFindCandidate[];
+      companySummary: string | null;
+    }
+  | {
+      success: true;
+      found: false;
+      reason: string;
+      candidates: AutoFindCandidate[];
+    };
+
 export interface GeneratedResumeDetail {
   id: string;
   companyName: string;

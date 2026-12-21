@@ -7,6 +7,10 @@ import { Errors } from '../errors.js';
 import { createAuthMiddleware, type AuthenticatedRequest } from '../middleware/auth.js';
 import { callParserJobDescription } from '../services/clients.js';
 import { ScrapeError, scrapeJobPostingFromUrl } from '../services/jdScraper.js';
+import {
+  AutoFindConfigError,
+  autoFindJobDescription,
+} from '../services/tavilyJdFinder.js';
 import type { JobDescriptionDoc } from '../types.js';
 import { generatePublicId } from '../utils/ids.js';
 
@@ -146,6 +150,46 @@ export function createJobDescriptionsRouter(config: Config, store: MongoStore): 
             ? Errors.invalidRequest(err.message)
             : Errors.validationFailed(err.code, err.message);
         return next(statusErr);
+      }
+      next(err);
+    }
+  });
+
+  // POST /api/job-description/auto-find — searches Tavily for a public JD by company + role
+  // and scrapes the best scrapable result through the SSRF-safe scraper.
+  router.post('/auto-find', requireAuth, async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const companyName =
+        typeof req.body?.companyName === 'string' ? req.body.companyName.trim() : '';
+      const jobTitle = typeof req.body?.jobTitle === 'string' ? req.body.jobTitle.trim() : '';
+      if (!companyName || !jobTitle) {
+        return next(
+          Errors.invalidRequest('Both "companyName" and "jobTitle" are required for Auto-Find.'),
+        );
+      }
+      if (companyName.length > 160 || jobTitle.length > 160) {
+        return next(Errors.invalidRequest('Company name and job title must be under 160 characters.'));
+      }
+
+      const result = await autoFindJobDescription({
+        companyName,
+        jobTitle,
+        tavilyApiKey: config.tavilyApiKey,
+      });
+
+      res.json({
+        success: true,
+        ...result,
+      });
+    } catch (err) {
+      if (err instanceof AutoFindConfigError) {
+        return res.status(503).json({
+          success: false,
+          error: {
+            code: 'AUTO_FIND_UNAVAILABLE',
+            message: err.message,
+          },
+        });
       }
       next(err);
     }

@@ -1,24 +1,29 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  AlertTriangle,
   Briefcase,
   Building2,
   Check,
   CheckCircle2,
+  ExternalLink,
   FileText,
   FileUp,
   Globe,
   Loader2,
+  Search,
   Sparkles,
   UploadCloud,
 } from 'lucide-react';
 import {
   ApiClientError,
+  autoFindJobDescription,
   generateOptimizedResumeStream,
   getGeneratedResumeDetail,
   importJobDescriptionFromUrl,
   preCheckResume,
 } from '../api';
 import type {
+  AutoFindCandidate,
   DensityKey,
   GeneratedResumeDetail,
   ResumeItem,
@@ -87,12 +92,19 @@ export function StudioView({
   const [selectedResumeId, setSelectedResumeId] = useState(preselectedResumeId || '');
   const [resumeFile, setResumeFile] = useState<File | null>(null);
 
-  const [jdMode, setJdMode] = useState<'text' | 'file' | 'url'>('text');
+  const [jdMode, setJdMode] = useState<'text' | 'file' | 'url' | 'auto'>('text');
   const [jdText, setJdText] = useState('');
   const [jdFile, setJdFile] = useState<File | null>(null);
   const [jdUrl, setJdUrl] = useState('');
   const [importingUrl, setImportingUrl] = useState(false);
-  const [importedMeta, setImportedMeta] = useState<{ source: string; charCount: number; location?: string } | null>(null);
+  const [importedMeta, setImportedMeta] = useState<{ source: string; charCount: number; location?: string; url?: string } | null>(null);
+  const [autoFinding, setAutoFinding] = useState(false);
+  const [autoFindDisabledKey, setAutoFindDisabledKey] = useState<string | null>(null);
+  const [autoFindNotice, setAutoFindNotice] = useState<{
+    message: string;
+    candidates: AutoFindCandidate[];
+  } | null>(null);
+  const [autoFindAlternatives, setAutoFindAlternatives] = useState<AutoFindCandidate[]>([]);
 
   const [companyName, setCompanyName] = useState('');
   const [jobTitle, setJobTitle] = useState('');
@@ -129,11 +141,13 @@ export function StudioView({
       setError('Please choose an existing resume from your library.');
       return false;
     }
-    if ((jdMode === 'text' || jdMode === 'url') && jdText.trim().length < 20) {
+    if ((jdMode === 'text' || jdMode === 'url' || jdMode === 'auto') && jdText.trim().length < 20) {
       setError(
         jdMode === 'url'
           ? 'Please click "Fetch Job Details" first to import the job description, or switch to Paste Text.'
-          : 'Job description text must be at least 20 characters.',
+          : jdMode === 'auto'
+            ? 'Please click "Auto-Find JD" first, or provide the JD using Paste Text, Upload File, or Import Link.'
+            : 'Job description text must be at least 20 characters.',
       );
       return false;
     }
@@ -156,7 +170,7 @@ export function StudioView({
         {
           resumeId: resumeSourceMode === 'existing' ? selectedResumeId : undefined,
           resumeFile: resumeSourceMode === 'upload' ? resumeFile || undefined : undefined,
-          jobDescriptionText: jdMode === 'text' || jdMode === 'url' ? jdText.trim() : undefined,
+          jobDescriptionText: jdMode === 'text' || jdMode === 'url' || jdMode === 'auto' ? jdText.trim() : undefined,
           jobDescriptionFile: jdMode === 'file' ? jdFile || undefined : undefined,
           companyName: companyName.trim(),
           jobTitle: jobTitle.trim(),
@@ -195,7 +209,7 @@ export function StudioView({
       const preCheck = await preCheckResume({
         resumeId: resumeSourceMode === 'existing' ? selectedResumeId : undefined,
         resumeFile: resumeSourceMode === 'upload' ? resumeFile || undefined : undefined,
-        jobDescriptionText: jdMode === 'text' || jdMode === 'url' ? jdText.trim() : undefined,
+        jobDescriptionText: jdMode === 'text' || jdMode === 'url' || jdMode === 'auto' ? jdText.trim() : undefined,
         companyName: companyName.trim(),
         jobTitle: jobTitle.trim(),
       });
@@ -230,7 +244,9 @@ export function StudioView({
         source: posting.source,
         charCount: posting.charCount,
         location: posting.location,
+        url: posting.url,
       });
+      setAutoFindNotice(null);
     } catch (err) {
       setError(
         err instanceof ApiClientError
@@ -239,6 +255,59 @@ export function StudioView({
       );
     } finally {
       setImportingUrl(false);
+    }
+  }
+
+  const currentRoleKey = `${companyName.trim().toLowerCase()}|${jobTitle.trim().toLowerCase()}`;
+  const isAutoFindDisabled = Boolean(
+    autoFindDisabledKey && autoFindDisabledKey === currentRoleKey,
+  );
+
+  async function handleAutoFindJd() {
+    const cleanCompany = companyName.trim();
+    const cleanRole = jobTitle.trim();
+    if (!cleanCompany || !cleanRole) {
+      setError('Enter both Target Company Name and Target Job Role before using Auto-Find JD.');
+      return;
+    }
+    setError(null);
+    setImportedMeta(null);
+    setAutoFindNotice(null);
+    setAutoFindAlternatives([]);
+    setAutoFinding(true);
+    try {
+      const result = await autoFindJobDescription(cleanCompany, cleanRole);
+      if (result.found) {
+        setJdText(result.posting.descriptionText);
+        setImportedMeta({
+          source: result.posting.source,
+          charCount: result.posting.charCount,
+          location: result.posting.location,
+          url: result.posting.url,
+        });
+        setAutoFindAlternatives(result.alternatives || []);
+        setAutoFindDisabledKey(null);
+      } else {
+        setAutoFindDisabledKey(`${cleanCompany.toLowerCase()}|${cleanRole.toLowerCase()}`);
+        setAutoFindNotice({
+          message: `${result.reason} Auto-Find has been disabled for "${cleanRole}" at "${cleanCompany}". Please provide the JD using one of the 3 options below (Paste Text, Upload File, or Import Link).`,
+          candidates: result.candidates || [],
+        });
+        setJdMode('text');
+      }
+    } catch (err) {
+      const message =
+        err instanceof ApiClientError
+          ? err.message
+          : 'Auto-Find JD is unavailable right now.';
+      setAutoFindDisabledKey(`${cleanCompany.toLowerCase()}|${cleanRole.toLowerCase()}`);
+      setAutoFindNotice({
+        message: `${message} Auto-Find has been disabled for this role — please use Paste Text, Upload File, or Import Link.`,
+        candidates: [],
+      });
+      setJdMode('text');
+    } finally {
+      setAutoFinding(false);
     }
   }
 
@@ -367,7 +436,7 @@ export function StudioView({
               </span>
               Target Company, Role &amp; Job Description
             </h2>
-            <div className="inline-flex rounded-lg bg-paper border border-rule p-1 text-xs font-semibold">
+            <div className="inline-flex flex-wrap rounded-lg bg-paper border border-rule p-1 text-xs font-semibold gap-0.5">
               <button
                 type="button"
                 onClick={() => setJdMode('text')}
@@ -402,8 +471,136 @@ export function StudioView({
                 <Globe className="w-3.5 h-3.5 text-terracotta" />
                 Import Link
               </button>
+              <button
+                type="button"
+                disabled={isAutoFindDisabled}
+                title={
+                  isAutoFindDisabled
+                    ? 'No public JD was found for this company & role. Change Company/Role to retry, or use the 3 options.'
+                    : 'Optional: automatically search the web for a public JD using Company Name + Job Role'
+                }
+                onClick={() => setJdMode('auto')}
+                className={`px-3 py-1.5 rounded-md inline-flex items-center gap-1 transition ${
+                  isAutoFindDisabled
+                    ? 'text-ink-faint opacity-50 cursor-not-allowed line-through'
+                    : jdMode === 'auto'
+                      ? 'bg-cream text-ink shadow-sm border border-rule/80'
+                      : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                <Search className="w-3.5 h-3.5 text-forest" />
+                Auto-Find (Optional)
+              </button>
             </div>
           </div>
+
+          {autoFindNotice && (
+            <div className="rounded-xl border border-ochre-border bg-ochre-soft/90 p-4 space-y-2.5 text-xs sm:text-[13px] text-ink-soft">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-ochre shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <div className="font-semibold text-ink">No Job Description Found Automatically</div>
+                  <p className="leading-relaxed">{autoFindNotice.message}</p>
+                </div>
+              </div>
+              {autoFindNotice.candidates.length > 0 && (
+                <div className="pt-1 border-t border-ochre-border/60 space-y-1">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-ink-muted">
+                    Links found (open manually to copy &amp; paste JD):
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {autoFindNotice.candidates.map((cand) => (
+                      <a
+                        key={cand.url}
+                        href={cand.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cream border border-rule hover:border-ink text-[11px] font-medium text-ink transition"
+                      >
+                        <span>{cand.domain || cand.title}</span>
+                        <ExternalLink className="w-3 h-3 text-ink-muted" />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {jdMode === 'auto' && !isAutoFindDisabled && (
+            <div className="rounded-xl border border-forest-border bg-forest-soft/60 p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <p className="text-[11px] font-mono uppercase tracking-[0.1em] text-forest font-semibold">
+                    Optional · Web Search via Tavily
+                  </p>
+                  <p className="text-xs text-ink-soft leading-relaxed">
+                    Enter <strong>Target Company Name</strong> and <strong>Target Job Role</strong>{' '}
+                    below, then click Auto-Find to pull a public JD directly into the box so you can
+                    review or edit it.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={autoFinding || !companyName.trim() || !jobTitle.trim()}
+                  onClick={handleAutoFindJd}
+                  className="btn-ink inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-xs sm:text-sm font-semibold disabled:opacity-60 shrink-0"
+                >
+                  {autoFinding ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Searching Web...
+                    </>
+                  ) : (
+                    <>
+                      <Search className="w-4 h-4" />
+                      Auto-Find JD
+                    </>
+                  )}
+                </button>
+              </div>
+              {importedMeta && (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-forest bg-cream border border-forest-border rounded-lg px-3 py-2">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Found {importedMeta.charCount.toLocaleString()} characters
+                    {importedMeta.location ? ` · ${importedMeta.location}` : ''}
+                    {importedMeta.url ? (
+                      <>
+                        {' '}from{' '}
+                        <a
+                          href={importedMeta.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline font-semibold"
+                        >
+                          source posting
+                        </a>
+                      </>
+                    ) : null}
+                    . Review or edit below before continuing.
+                  </span>
+                </div>
+              )}
+              {autoFindAlternatives.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+                  <span className="font-mono uppercase tracking-[0.08em]">Other matches:</span>
+                  {autoFindAlternatives.map((alt) => (
+                    <a
+                      key={alt.url}
+                      href={alt.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cream border border-rule hover:border-ink text-ink transition"
+                    >
+                      {alt.domain}
+                      <ExternalLink className="w-2.5 h-2.5" />
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {jdMode === 'url' && (
             <div className="rounded-xl border border-rule bg-paper/70 p-4 space-y-3">
@@ -496,7 +693,7 @@ export function StudioView({
             </div>
           </div>
 
-          {jdMode === 'text' || jdMode === 'url' ? (
+          {jdMode === 'text' || jdMode === 'url' || jdMode === 'auto' ? (
             <textarea
               rows={6}
               value={jdText}
@@ -504,7 +701,9 @@ export function StudioView({
               placeholder={
                 jdMode === 'url'
                   ? 'Fetched job description text will appear here so you can review or tweak it before generating...'
-                  : 'Paste the full job description here (requirements, responsibilities, skills)...'
+                  : jdMode === 'auto'
+                    ? 'Auto-found job description text will appear here so you can verify or tweak it before generating...'
+                    : 'Paste the full job description here (requirements, responsibilities, skills)...'
               }
               className="w-full rounded-xl border border-rule bg-paper/50 p-3.5 text-sm text-ink focus:outline-none focus:bg-cream focus:border-ink transition"
             />

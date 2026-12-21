@@ -8,6 +8,10 @@ import { normalizeResumeForRenderer } from '../src/services/normalizer.js';
 import { preserveAllSourceSections } from '../src/services/resumeEnricher.js';
 import { applyUserSupplement } from '../src/services/resumePreCheck.js';
 import { computeDeterministicAtsScore } from '../src/services/scorer.js';
+import {
+  autoFindJobDescription,
+  clearAutoFindCache,
+} from '../src/services/tavilyJdFinder.js';
 import { generatePublicId } from '../src/utils/ids.js';
 import { hashPassword, verifyPassword } from '../src/utils/password.js';
 
@@ -38,6 +42,7 @@ function makeTestConfig(overrides: Partial<Config> = {}): Config {
     r2AccessKeyId: '',
     r2SecretAccessKey: '',
     r2PublicBaseUrl: '',
+    tavilyApiKey: '',
     ...overrides,
   };
 }
@@ -899,6 +904,111 @@ describe('backend HTTP API', () => {
       expect(gen.body.error.message).toContain('Input should be a valid list');
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it('auto-finds public JDs via Tavily, handles missing/login-walled results, caches hits, and guards missing key', async () => {
+    clearAutoFindCache();
+    const { store } = makeFakeStore();
+    const app = createApp(makeTestConfig({ tavilyApiKey: '' }), store);
+    const demo = await request(app).post('/api/auth/demo');
+    const token = demo.body.accessToken as string;
+
+    // 1. Missing API key returns clean 503 AUTO_FIND_UNAVAILABLE
+    const unconfigured = await request(app)
+      .post('/api/job-description/auto-find')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ companyName: 'Tiny Startup', jobTitle: 'Python Engineer' });
+    expect(unconfigured.status).toBe(503);
+    expect(unconfigured.body.error.code).toBe('AUTO_FIND_UNAVAILABLE');
+
+    // 2. Prioritizes scrapable Greenhouse link over login-walled LinkedIn link & caches result
+    let tavilyCalls = 0;
+    const mockFetch = vi.fn(async () => {
+      tavilyCalls += 1;
+      return new Response(
+        JSON.stringify({
+          results: [
+            {
+              title: 'Python Engineer at Acme on LinkedIn',
+              url: 'https://www.linkedin.com/jobs/view/123456',
+              content: 'LinkedIn posting for Python Engineer at Acme.',
+              score: 0.99,
+            },
+            {
+              title: 'Python Engineer — Acme Labs',
+              url: 'https://boards.greenhouse.io/acmelabs/jobs/98765',
+              content: 'Build Python APIs and distributed services at Acme Labs.',
+              score: 0.9,
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    const mockScrape = vi.fn(async (url: string) => ({
+      url,
+      source: 'greenhouse-api' as const,
+      companyName: 'Acme Labs',
+      jobTitle: 'Python Engineer',
+      location: 'Remote',
+      descriptionText:
+        'Acme Labs is hiring a Python Engineer to design FastAPI services, PostgreSQL schemas, Docker deployments, and automated CI/CD pipelines across our core platform.',
+      charCount: 162,
+    }));
+
+    const found = await autoFindJobDescription({
+      companyName: 'Acme Labs',
+      jobTitle: 'Python Engineer',
+      tavilyApiKey: 'tvly-test-key',
+      fetchImpl: mockFetch as unknown as typeof fetch,
+      scrapeImpl: mockScrape,
+    });
+    expect(found.found).toBe(true);
+    if (found.found) {
+      expect(found.posting.url).toBe('https://boards.greenhouse.io/acmelabs/jobs/98765');
+      expect(found.alternatives.some((a) => a.manualOnly && a.domain === 'linkedin.com')).toBe(true);
+    }
+    expect(tavilyCalls).toBe(1);
+
+    // Second identical lookup hits 6h cache (0 extra Tavily credits!)
+    const cached = await autoFindJobDescription({
+      companyName: 'Acme Labs',
+      jobTitle: 'Python Engineer',
+      tavilyApiKey: 'tvly-test-key',
+      fetchImpl: mockFetch as unknown as typeof fetch,
+      scrapeImpl: mockScrape,
+    });
+    expect(cached.found).toBe(true);
+    expect(tavilyCalls).toBe(1);
+
+    // 3. When only login-walled results exist, returns found:false + manual clickable candidates
+    const walled = await autoFindJobDescription({
+      companyName: 'Local Firm',
+      jobTitle: 'Data Analyst',
+      tavilyApiKey: 'tvly-test-key',
+      skipCache: true,
+      fetchImpl: vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            results: [
+              {
+                title: 'Data Analyst — Local Firm',
+                url: 'https://www.naukri.com/job-listings-data-analyst-local-firm',
+                content: 'SQL, Excel, Power BI.',
+                score: 0.85,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ) as unknown as typeof fetch,
+      scrapeImpl: mockScrape,
+    });
+    expect(walled.found).toBe(false);
+    if (!walled.found) {
+      expect(walled.candidates).toHaveLength(1);
+      expect(walled.candidates[0].manualOnly).toBe(true);
     }
   });
 });

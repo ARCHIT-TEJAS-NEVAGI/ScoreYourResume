@@ -26,6 +26,7 @@ export interface Config {
   r2AccessKeyId: string;
   r2SecretAccessKey: string;
   r2PublicBaseUrl: string;
+  tavilyApiKey: string;
 }
 
 export function loadConfig(): Config {
@@ -74,5 +75,6 @@ export function loadConfig(): Config {
     r2AccessKeyId: process.env.R2_ACCESS_KEY_ID || '',
     r2SecretAccessKey: process.env.R2_SECRET_ACCESS_KEY || '',
     r2PublicBaseUrl: (process.env.R2_PUBLIC_BASE_URL || '').replace(/\/$/, ''),
+    tavilyApiKey: process.env.TAVILY_API_KEY || '',
   };
 }

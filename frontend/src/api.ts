@@ -1,5 +1,6 @@
 import type {
   AnalyticsSummary,
+  AutoFindJdResponse,
   CoverLetterData,
   DensityKey,
   GeneratedResumeDetail,
@@ -405,6 +406,17 @@ export async function importJobDescriptionFromUrl(url: string): Promise<ScrapedJ
     },
   );
   return data.jobPosting;
+}
+
+export async function autoFindJobDescription(
+  companyName: string,
+  jobTitle: string,
+): Promise<AutoFindJdResponse> {
+  return apiFetch<AutoFindJdResponse>('/api/job-description/auto-find', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ companyName, jobTitle }),
+  });
 }
 
 export async function getAuthConfig(): Promise<{ googleClientId: string | null; demoAuthEnabled: boolean }> {

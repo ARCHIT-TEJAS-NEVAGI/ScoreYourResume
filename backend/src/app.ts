@@ -106,6 +106,7 @@ export function createApp(config: Config, store: MongoStore) {
   });
 
   app.use('/api/job-description/import-url', scraperLimiter);
+  app.use('/api/job-description/auto-find', scraperLimiter);
   app.use('/api/job-description', createJobDescriptionsRouter(config, store));
   app.use('/api', createGenerationRouter(config, store));
 
