@@ -378,10 +378,41 @@ export function analyzeResumeGaps(params: {
   };
 }
 
+const ALLOWED_SUPPLEMENT_KEYS = new Set([
+  'phone',
+  'location',
+  'linkedin',
+  'github',
+  'portfolio',
+  'missing_skills',
+  'projects',
+  'education_details',
+  'certifications',
+  'awards',
+  'volunteer',
+  'publications',
+  'languages',
+  'metrics',
+  'career_pivot_notes',
+]);
+
+const MAX_SUPPLEMENT_FIELD_LEN = 1200;
+
+function sanitizeSupplementText(raw: string): string {
+  // Strip ASCII control characters (except newlines/tabs) and cap length
+  // to neutralize prompt-breakout / oversized payload attempts.
+  return raw
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .replace(/```/g, '')
+    .trim()
+    .slice(0, MAX_SUPPLEMENT_FIELD_LEN);
+}
+
 /**
  * Deterministically merges candidate-confirmed pre-check answers into the parsed
  * resume data + text before calling the optimizer (zero extra LLM calls).
- * Every answer marked NA / N/A / none / blank is strictly ignored.
+ * Every answer marked NA / N/A / none / blank is strictly ignored, and only
+ * allowlisted keys are accepted (prevents arbitrary field/prompt injection).
  */
 export function applyUserSupplement(
   parsedData: Record<string, unknown> | undefined,
@@ -398,9 +429,12 @@ export function applyUserSupplement(
   const appendix: string[] = [];
 
   const getClean = (key: string): string | null => {
+    if (!ALLOWED_SUPPLEMENT_KEYS.has(key)) return null;
     const val = rawSupplement[key];
     if (typeof val !== 'string' || isNotApplicableValue(val)) return null;
-    return val.trim();
+    const sanitized = sanitizeSupplementText(val);
+    if (!sanitized || isNotApplicableValue(sanitized)) return null;
+    return sanitized;
   };
 
   // Contact updates

@@ -30,9 +30,24 @@ export interface Config {
 
 export function loadConfig(): Config {
   const mode = (process.env.ORCHESTRATOR_MODE || 'direct').toLowerCase();
+  const nodeEnv = process.env.NODE_ENV || 'development';
+  const jwtAccessSecret =
+    process.env.JWT_ACCESS_SECRET || 'dev-access-secret-do-not-use-in-prod-32chars';
+  const jwtRefreshSecret =
+    process.env.JWT_REFRESH_SECRET || 'dev-refresh-secret-do-not-use-in-prod-32chars';
+
+  if (
+    nodeEnv === 'production' &&
+    (jwtAccessSecret.includes('dev-access-secret') || jwtRefreshSecret.includes('dev-refresh-secret'))
+  ) {
+    throw new Error(
+      'SECURITY ERROR: JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be set to strong random values in production.',
+    );
+  }
+
   return {
     port: Number(process.env.PORT || 8080),
-    nodeEnv: process.env.NODE_ENV || 'development',
+    nodeEnv,
     publicBaseUrl: (process.env.PUBLIC_BASE_URL || 'http://localhost:8080').replace(/\/$/, ''),
     corsOrigins: (process.env.CORS_ORIGINS || 'http://localhost:5173,http://localhost:3000')
       .split(',')
@@ -40,8 +55,8 @@ export function loadConfig(): Config {
       .filter(Boolean),
     mongodbUri: process.env.MONGODB_URI || '',
     mongodbDb: process.env.MONGODB_DB || 'score_your_resume',
-    jwtAccessSecret: process.env.JWT_ACCESS_SECRET || 'dev-access-secret-do-not-use-in-prod-32chars',
-    jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || 'dev-refresh-secret-do-not-use-in-prod-32chars',
+    jwtAccessSecret,
+    jwtRefreshSecret,
     googleClientId: process.env.GOOGLE_CLIENT_ID || '',
     enableDemoAuth: (process.env.ENABLE_DEMO_AUTH || 'true').toLowerCase() === 'true',
     orchestratorMode: mode === 'n8n' ? 'n8n' : 'direct',

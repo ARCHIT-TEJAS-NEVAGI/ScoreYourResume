@@ -701,7 +701,7 @@ export function createGenerationRouter(config: Config, store: MongoStore): Route
       const grIds = runs.map((r) => r.generatedResumeId).filter(Boolean);
       const generatedDocs = grIds.length
         ? await store.generatedResumes
-            .find({ _id: { $in: grIds as NonNullable<typeof grIds[number]>[] } })
+            .find({ userId: req.user!._id!, _id: { $in: grIds as NonNullable<typeof grIds[number]>[] } })
             .project({ html: 0, optimizedResumeJson: 0 })
             .toArray()
         : [];
@@ -754,7 +754,7 @@ export function createGenerationRouter(config: Config, store: MongoStore): Route
       }
 
       const gr = run.generatedResumeId
-        ? await store.generatedResumes.findOne({ _id: run.generatedResumeId })
+        ? await store.generatedResumes.findOne({ _id: run.generatedResumeId, userId: req.user!._id! })
         : null;
 
       res.json({

@@ -18,10 +18,21 @@ export function createApp(config: Config, store: MongoStore) {
   const app = express();
   app.set('trust proxy', 1);
 
-  app.use(helmet());
+  app.use(
+    helmet({
+      frameguard: { action: 'deny' },
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+      noSniff: true,
+    }),
+  );
   app.use(
     cors({
-      origin: config.corsOrigins.length > 0 ? config.corsOrigins : true,
+      origin:
+        config.corsOrigins.length > 0
+          ? config.corsOrigins
+          : config.nodeEnv === 'production'
+            ? false
+            : true,
       credentials: true,
       exposedHeaders: ['X-Original-File-Name', 'X-Original-File-Type', 'X-PDF-Page-Count'],
     }),
@@ -63,9 +74,38 @@ export function createApp(config: Config, store: MongoStore) {
     });
   });
 
+  const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: config.nodeEnv === 'test' ? 1000 : 25,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (_req, res) => {
+      res
+        .status(429)
+        .json(new AppError(429, 'RATE_LIMITED', 'Too many authentication attempts. Please try again later.').toEnvelope());
+    },
+  });
+
+  app.use('/api/auth/login', authLimiter);
+  app.use('/api/auth/register', authLimiter);
+  app.use('/api/auth/google', authLimiter);
+  app.use('/api/auth/demo', authLimiter);
   app.use('/api/auth', createAuthRouter(config, store));
   app.use('/api/analytics', createAnalyticsRouter(config, store));
   app.use('/api/resume', createResumesRouter(config, store));
+  const scraperLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: config.nodeEnv === 'test' ? 1000 : 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (_req, res) => {
+      res
+        .status(429)
+        .json(new AppError(429, 'RATE_LIMITED', 'Too many URL import requests. Please wait a minute.').toEnvelope());
+    },
+  });
+
+  app.use('/api/job-description/import-url', scraperLimiter);
   app.use('/api/job-description', createJobDescriptionsRouter(config, store));
   app.use('/api', createGenerationRouter(config, store));
 

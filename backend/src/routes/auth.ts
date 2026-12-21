@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Router, type Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
@@ -68,6 +69,9 @@ export function createAuthRouter(config: Config, store: MongoStore): Router {
       }
 
       const email = parsed.data.email.toLowerCase();
+      if (email === DEMO_USER_EMAIL) {
+        return next(Errors.forbidden('RESERVED_EMAIL', 'This email address is reserved and cannot be registered.'));
+      }
       const existing = await store.users.findOne({ email });
       if (existing) {
         return next(Errors.conflict('EMAIL_EXISTS', 'An account with this email already exists.'));
@@ -124,6 +128,14 @@ export function createAuthRouter(config: Config, store: MongoStore): Router {
       }
 
       const email = parsed.data.email.toLowerCase();
+      if (email === DEMO_USER_EMAIL) {
+        return next(
+          Errors.forbidden(
+            'DEMO_LOGIN_ONLY',
+            'Use the Demo Account button or register your own personal account.',
+          ),
+        );
+      }
       const user = await store.users.findOne({ email });
       if (!user || !user.passwordHash || !verifyPassword(parsed.data.password, user.passwordHash)) {
         return next(Errors.unauthorized('Invalid email or password.'));
@@ -163,7 +175,7 @@ export function createAuthRouter(config: Config, store: MongoStore): Router {
         const newUser: UserDoc = {
           publicId: generatePublicId('user'),
           authProvider: 'local',
-          passwordHash: hashPassword('demo-password-local'),
+          passwordHash: hashPassword(crypto.randomBytes(32).toString('hex')),
           email,
           name: 'Demo Candidate',
           profilePicture: '',
