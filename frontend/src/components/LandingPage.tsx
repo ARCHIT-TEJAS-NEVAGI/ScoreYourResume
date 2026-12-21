@@ -7,8 +7,11 @@ import {
   FileSearch,
   FileText,
   Layers,
+  MapPin,
+  Search,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 import type { TemplateKey } from '../types';
@@ -254,6 +257,10 @@ export function LandingPage({ onEnterAuth }: LandingPageProps) {
                 <div className="pt-4 border-t border-rule/80 flex flex-wrap gap-x-6 gap-y-2 text-xs font-mono text-ink-muted">
                   <span className="inline-flex items-center gap-1.5">
                     <Check className="w-3.5 h-3.5 text-forest" />
+                    Auto-Find live JDs
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-forest" />
                     Company-aware tailoring
                   </span>
                   <span className="inline-flex items-center gap-1.5">
@@ -441,6 +448,126 @@ export function LandingPage({ onEnterAuth }: LandingPageProps) {
                 </article>
               );
             })}
+          </div>
+        </section>
+
+        {/* Auto-Find JD Feature Spotlight */}
+        <section className="max-w-6xl mx-auto px-5 sm:px-8 pb-20">
+          <div className="paper-card rounded-2xl p-7 sm:p-10 border border-rule shadow-sheet relative overflow-hidden">
+            <div className="absolute -right-24 -top-24 w-72 h-72 rounded-full bg-forest-soft/70 blur-3xl pointer-events-none" />
+            <div className="relative grid lg:grid-cols-12 gap-10 items-center">
+              <div className="lg:col-span-7 space-y-5">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-forest-soft border border-forest-border text-[11px] font-mono uppercase tracking-[0.12em] text-forest">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Unlocked With Your Free Account
+                </div>
+
+                <h2 className="font-serif text-4xl sm:text-5xl text-ink leading-[1.03]">
+                  Skip the copy-paste.{' '}
+                  <span className="italic text-forest">Auto-Find</span> the live job
+                  description.
+                </h2>
+
+                <p className="text-sm sm:text-base text-ink-soft leading-relaxed max-w-xl">
+                  Just type a <strong>Company Name</strong> and <strong>Job Role</strong>.
+                  Our smart search locates the real posting across career portals, strips
+                  duplicate boilerplate and dead listings, and drops the clean JD straight
+                  into your editor — ready to review before tailoring.
+                </p>
+
+                <ul className="grid sm:grid-cols-2 gap-x-6 gap-y-2.5 text-xs sm:text-sm text-ink-soft pt-1">
+                  <li className="flex items-start gap-2">
+                    <Check className="w-4 h-4 text-forest shrink-0 mt-0.5" />
+                    <span>Filter by <strong>Location</strong>, <strong>Work Mode</strong> &amp; <strong>Experience</strong></span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <Check className="w-4 h-4 text-forest shrink-0 mt-0.5" />
+                    <span>Narrow by <strong>Job Type</strong> &amp; <strong>Posted Within</strong></span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <Check className="w-4 h-4 text-forest shrink-0 mt-0.5" />
+                    <span><strong>Exact Employer Match</strong> prevents wrong-company results</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <Check className="w-4 h-4 text-forest shrink-0 mt-0.5" />
+                    <span>Automatic fallback to <strong>Paste, Upload, or Link</strong></span>
+                  </li>
+                </ul>
+
+                <div className="pt-2 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onEnterAuth('register')}
+                    className="btn-accent inline-flex items-center gap-2 px-6 py-3.5 rounded-xl text-sm font-semibold"
+                  >
+                    Get Started — Create Free Account
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                  <span className="text-xs font-mono text-ink-muted">
+                    Takes 20 seconds · Keep full history privately
+                  </span>
+                </div>
+              </div>
+
+              {/* Compact Visual Mock Card */}
+              <div className="lg:col-span-5">
+                <div className="rounded-xl border border-rule bg-paper/90 p-5 space-y-4 shadow-paper">
+                  <div className="flex items-center justify-between border-b border-rule pb-3">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-forest font-semibold">
+                      <Search className="w-3.5 h-3.5" />
+                      Auto-Find Preview
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-forest-soft border border-forest-border text-[10px] font-mono text-forest">
+                      Exact Match
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="rounded-lg border border-rule bg-cream px-3 py-2">
+                      <div className="text-[10px] font-mono uppercase text-ink-muted">Company</div>
+                      <div className="font-semibold text-ink mt-0.5 flex items-center gap-1.5">
+                        <Building2 className="w-3.5 h-3.5 text-terracotta" />
+                        Microsoft
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-rule bg-cream px-3 py-2">
+                      <div className="text-[10px] font-mono uppercase text-ink-muted">Role</div>
+                      <div className="font-semibold text-ink mt-0.5 truncate">AI Engineer</div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5 text-[11px] font-mono text-ink-soft">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-cream border border-rule">
+                      <MapPin className="w-3 h-3 text-terracotta" />
+                      Bengaluru
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-cream border border-rule">
+                      Hybrid
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-cream border border-rule">
+                      Entry · 0–2 yrs
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-cream border border-rule">
+                      Past month
+                    </span>
+                  </div>
+
+                  <div className="rounded-lg border border-forest-border bg-forest-soft/70 p-3.5 space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.1em] text-forest">
+                      <span className="inline-flex items-center gap-1 font-semibold">
+                        <Check className="w-3 h-3" />
+                        Clean JD Imported
+                      </span>
+                      <span>Verified Employer</span>
+                    </div>
+                    <p className="text-xs text-ink leading-relaxed">
+                      Responsibilities, Minimum &amp; Preferred Qualifications, and core
+                      skills extracted cleanly — ready to tailor your resume in one click.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
