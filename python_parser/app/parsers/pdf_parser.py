@@ -30,6 +30,13 @@ _PDF_OCR_MIN_CHARS = 10
 _OCR_RENDER_ZOOM = 3.0
 #: Private-use Wingdings/Symbol bullet glyphs emitted by Word/Canva PDF exports.
 _PUA_BULLET_RE = re.compile(r"[\uf0b7\uf0a7\uf0d8\uf076\uf0fc\uf02d\uf0e0]")
+#: Generic anchor labels that need surrounding line text for matching.
+_GENERIC_LINK_LABEL_RE = re.compile(
+    r"^(?:project\s+link|live\s+demo|demo|github|repo|repository|source(?:\s+code)?|"
+    r"presentation(?:\s+link)?|certification\s+link|verify(?:\s+credential)?|"
+    r"certificate|credential|link|view|open|here|click\s+here|website|portfolio|slides)$",
+    re.IGNORECASE,
+)
 
 
 def _normalize_pdf_bullets(text: str) -> str:
@@ -37,8 +44,113 @@ def _normalize_pdf_bullets(text: str) -> str:
     return _PUA_BULLET_RE.sub("\n• ", text)
 
 
+def _clean_link_label(text: str) -> str:
+    """Strip PUA icon glyphs, replacement chars, and extra whitespace from link labels."""
+    cleaned = re.sub(r"[\ue000-\uf8ff\ufffd]", " ", text or "")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" |·•–—-")
+    return cleaned
+
+
+def _is_safe_http_url(url: str) -> bool:
+    return bool(re.match(r"^https?://\S+$", (url or "").strip(), re.IGNORECASE))
+
+
 class PDFParser(BaseParser):
     """Extract text from every page of a PDF, in reading (page) order."""
+
+    def extract_links(self, file_path: Path) -> list[dict]:
+        """Extract embedded ``http(s)`` hyperlinks from PDF ``/Link`` annotations."""
+        if _ENCRYPT_MARKER.search(file_path.read_bytes()):
+            return []
+        pdf = _open_pymupdf(file_path)
+        if pdf is None:
+            return []
+
+        results: list[dict] = []
+        seen: set[tuple[str, str, int]] = set()
+        try:
+            for page_index in range(len(pdf)):
+                page = pdf[page_index]
+                words = page.get_text("words") or []
+                # Group words into visual rows for clean context lookup
+                rows = _group_words_into_rows(words)
+                for link in page.get_links() or []:
+                    uri = str(link.get("uri") or "").strip()
+                    if not _is_safe_http_url(uri):
+                        continue
+                    rect = link.get("from")
+                    label = ""
+                    context = ""
+                    if rect is not None:
+                        rx0, ry0, rx1, ry1 = (
+                            float(rect.x0),
+                            float(rect.y0),
+                            float(rect.x1),
+                            float(rect.y1),
+                        )
+                        hit_words = []
+                        for w in words:
+                            wx0, wy0, wx1, wy1 = float(w[0]), float(w[1]), float(w[2]), float(w[3])
+                            cx = (wx0 + wx1) / 2.0
+                            cy = (wy0 + wy1) / 2.0
+                            # Match words whose center sits inside the link rect (prevents
+                            # bleeding into neighboring lines above/below).
+                            if (rx0 - 2.0) <= cx <= (rx1 + 2.0) and (ry0 - 1.5) <= cy <= (ry1 + 1.5):
+                                hit_words.append(w)
+                        hit_words.sort(key=lambda w: (round(float(w[1]), 1), float(w[0])))
+                        label = _clean_link_label(" ".join(str(w[4]) for w in hit_words))
+
+                        # Find the visual row(s) overlapping the link's vertical center
+                        link_cy = (ry0 + ry1) / 2.0
+                        best_row_idx = None
+                        best_dist = 1e9
+                        for r_idx, row in enumerate(rows):
+                            row_cy = sum((float(pw[1]) + float(pw[3])) / 2.0 for pw in row) / len(row)
+                            dist = abs(link_cy - row_cy)
+                            if dist < best_dist:
+                                best_dist = dist
+                                best_row_idx = r_idx
+                        if best_row_idx is not None:
+                            row_text = _clean_link_label(
+                                " ".join(str(w[4]) for w in sorted(rows[best_row_idx], key=lambda w: float(w[0])))
+                            )
+                            # For generic labels (e.g. "Certification Link", "Project Link", "Live Demo")
+                            # also include the immediately preceding non-empty row as context so
+                            # downstream matching can attach the URL to the exact project/cert.
+                            ctx_parts = [row_text] if row_text else []
+                            if _GENERIC_LINK_LABEL_RE.match(label) or len(row_text) <= len(label) + 25:
+                                if best_row_idx > 0:
+                                    prev_text = _clean_link_label(
+                                        " ".join(
+                                            str(w[4]) for w in sorted(rows[best_row_idx - 1], key=lambda w: float(w[0]))
+                                        )
+                                    )
+                                    if prev_text:
+                                        ctx_parts.insert(0, prev_text)
+                            context = " | ".join(ctx_parts)[:260]
+
+                    if not label:
+                        label = uri
+                    dedupe_key = (uri, label.lower(), page_index + 1)
+                    if dedupe_key in seen:
+                        continue
+                    seen.add(dedupe_key)
+                    results.append(
+                        {
+                            "label": label[:120],
+                            "url": uri,
+                            "page": page_index + 1,
+                            "context": context or None,
+                        }
+                    )
+        except Exception:
+            return results
+        finally:
+            try:
+                pdf.close()
+            except Exception:
+                pass
+        return results
 
     def extract(self, file_path: Path) -> str:
         # Fast reject: an /Encrypt entry means the PDF is encrypted.
@@ -105,6 +217,23 @@ def _pdfplumber_pages(file_path: Path) -> list[str] | None:
         return None
 
 
+def _group_words_into_rows(words: list[tuple]) -> list[list[tuple]]:
+    """Group PyMuPDF word tuples into visual horizontal rows."""
+    words_sorted = sorted(words, key=lambda w: (round(float(w[1]), 1), float(w[0])))
+    rows: list[list[tuple]] = []
+    for w in words_sorted:
+        if not str(w[4]).strip():
+            continue
+        wy = (float(w[1]) + float(w[3])) / 2.0
+        if rows:
+            prev_y = sum((float(pw[1]) + float(pw[3])) / 2.0 for pw in rows[-1]) / len(rows[-1])
+            if abs(wy - prev_y) <= 4.5:
+                rows[-1].append(w)
+                continue
+        rows.append([w])
+    return rows
+
+
 def _extract_multicolumn_page(pdf: object, index: int) -> str | None:
     """Detect and extract genuine 2-column / center-partitioned PDF pages.
 
@@ -127,19 +256,7 @@ def _extract_multicolumn_page(pdf: object, index: int) -> str | None:
     if len(words) < 12:
         return None
 
-    # Group words into visual horizontal rows using vertical center tolerance
-    words_sorted = sorted(words, key=lambda w: (round(w[1], 1), w[0]))
-    rows: list[list[tuple]] = []
-    for w in words_sorted:
-        if not str(w[4]).strip():
-            continue
-        wy = (float(w[1]) + float(w[3])) / 2.0
-        if rows:
-            prev_y = sum((float(pw[1]) + float(pw[3])) / 2.0 for pw in rows[-1]) / len(rows[-1])
-            if abs(wy - prev_y) <= 4.5:
-                rows[-1].append(w)
-                continue
-        rows.append([w])
+    rows = _group_words_into_rows(words)
 
     if len(rows) < 4:
         return None

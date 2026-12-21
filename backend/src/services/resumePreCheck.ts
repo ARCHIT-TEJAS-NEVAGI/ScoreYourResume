@@ -53,6 +53,55 @@ function asList(val: unknown): unknown[] {
   return Array.isArray(val) ? val : [];
 }
 
+function collectAllUrls(data: Record<string, unknown>, contact: Record<string, unknown>): string[] {
+  const urls: string[] = [];
+  const pushUrl = (v: unknown) => {
+    const s = asString(v);
+    if (s && /^https?:\/\//i.test(s)) urls.push(s);
+  };
+  const pushLinkList = (list: unknown) => {
+    if (!Array.isArray(list)) return;
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      pushUrl((item as Record<string, unknown>).url);
+    }
+  };
+  pushUrl(contact.linkedin);
+  pushUrl(contact.github);
+  pushUrl(contact.website);
+  pushLinkList(contact.links);
+  pushLinkList(data.links);
+  for (const proj of asList(data.projects)) {
+    const p = asObject(proj);
+    pushUrl(p.url);
+    pushLinkList(p.links);
+  }
+  for (const cert of asList(data.certifications)) {
+    if (cert && typeof cert === 'object') pushUrl((cert as Record<string, unknown>).url);
+  }
+  for (const pub of asList(data.publications)) {
+    if (pub && typeof pub === 'object') pushUrl((pub as Record<string, unknown>).url);
+  }
+  return Array.from(new Set(urls));
+}
+
+function hasAdditionalSectionKey(data: Record<string, unknown>, re: RegExp): boolean {
+  const add = data.additional_sections;
+  if (!add) return false;
+  if (Array.isArray(add)) {
+    return add.some((sec) => {
+      const o = asObject(sec);
+      return re.test(asString(o.title)) && (asList(o.items).length > 0 || Boolean(asString(o.description)));
+    });
+  }
+  if (typeof add === 'object') {
+    return Object.entries(add as Record<string, unknown>).some(
+      ([k, v]) => re.test(k) && ((Array.isArray(v) && v.length > 0) || Boolean(asString(v))),
+    );
+  }
+  return false;
+}
+
 function splitLinesOrItems(raw: string): string[] {
   return raw
     .split(/\r?\n|;/)
@@ -114,7 +163,6 @@ export function analyzeResumeGaps(params: {
   const { parsedData, rawText, jobDescriptionText = '', companyName = '', jobTitle = '' } = params;
   const data = asObject(parsedData);
   const contact = asObject(data.contact);
-  const lower = rawText.toLowerCase();
 
   const presentSections: string[] = [];
   const questions: PreCheckQuestion[] = [];
@@ -161,43 +209,92 @@ export function analyzeResumeGaps(params: {
     });
   }
 
-  // Clickable profiles
-  const hasLinkedin = Boolean(asString(contact.linkedin)) || lower.includes('linkedin.com');
-  const hasGithub = Boolean(asString(contact.github)) || lower.includes('github.com');
-  const hasPortfolio =
-    Boolean(asString(contact.website)) ||
-    /\b(?:portfolio|vercel\.app|netlify\.app|github\.io|behance\.net|dribbble\.com)\b/i.test(rawText);
+  // Clickable profiles & embedded links (checks structured contact fields,
+  // extracted PDF/DOCX hyperlink annotations, project/cert links, AND raw text).
+  const allUrls = collectAllUrls(data, contact);
+  const allUrlsLower = allUrls.map((u) => u.toLowerCase());
+  const headerSlice = rawText.split(/\r?\n/).slice(0, 12).join('\n');
 
-  check(hasLinkedin, 'LinkedIn');
-  if (!hasLinkedin) {
+  const hasLinkedinUrl =
+    Boolean(asString(contact.linkedin)) ||
+    allUrlsLower.some((u) => u.includes('linkedin.com')) ||
+    /linkedin\.com\/in\//i.test(rawText);
+  const hasLinkedinLabelOnly =
+    !hasLinkedinUrl && /\blinkedin\b/i.test(headerSlice);
+
+  const hasGithubUrl =
+    Boolean(asString(contact.github)) ||
+    allUrlsLower.some((u) => u.includes('github.com')) ||
+    /github\.com\/[a-z0-9_.\-]+/i.test(rawText);
+  const hasGithubLabelOnly =
+    !hasGithubUrl && /\bgithub\b/i.test(rawText);
+
+  const hasPortfolioOrDemoUrl =
+    Boolean(asString(contact.website)) ||
+    allUrlsLower.some(
+      (u) =>
+        !u.includes('linkedin.com') &&
+        !/^https?:\/\/(?:www\.)?github\.com\/[^/?#]+\/?(?:[?#].*)?$/i.test(u) &&
+        (/portfolio|vercel\.app|netlify\.app|onrender\.com|github\.io|behance\.net|dribbble\.com|kaggle\.com|powerbi\.com\/view|medium\.com|linktr\.ee/i.test(
+          u,
+        ) ||
+          /github\.com\/[^/?#]+\/[^/?#]+/i.test(u)),
+    ) ||
+    asList(data.projects).some((p) => {
+      const po = asObject(p);
+      return Boolean(asString(po.url)) || asList(po.links).length > 0;
+    }) ||
+    /\b(?:https?:\/\/\S+|vercel\.app|netlify\.app|github\.io|behance\.net|dribbble\.com|codebasics\.io\/portfolio)\b/i.test(
+      rawText,
+    );
+  const hasPortfolioLabelOnly =
+    !hasPortfolioOrDemoUrl &&
+    /\b(?:portfolio|live\s+demo|project\s+link|presentation\s+link)\b/i.test(rawText);
+
+  check(hasLinkedinUrl, 'LinkedIn');
+  if (!hasLinkedinUrl) {
     questions.push({
       id: 'linkedin',
       category: 'contact',
       priority: 'high',
-      title: 'LinkedIn Profile URL',
-      question: 'Adding a LinkedIn URL increases recruiter callback rates and verifies your background.',
+      title: hasLinkedinLabelOnly ? 'LinkedIn URL Missing Behind Label' : 'LinkedIn Profile URL',
+      question: hasLinkedinLabelOnly
+        ? 'We saw "LinkedIn" listed on your resume without a valid embedded URL behind it. Paste the link so we can make it clickable, or type NA.'
+        : 'Adding a LinkedIn URL increases recruiter callback rates and verifies your background.',
       placeholder: 'https://linkedin.com/in/your-handle (or type NA)',
       inputType: 'text',
     });
   }
-  if (!hasGithub) {
+
+  if (hasGithubUrl) {
+    presentSections.push('GitHub');
+  } else {
     questions.push({
       id: 'github',
       category: 'contact',
       priority: 'medium',
-      title: 'GitHub Profile URL',
-      question: 'For technical or data roles, hiring managers often open GitHub to verify real code.',
+      title: hasGithubLabelOnly ? 'GitHub URL Missing Behind Label' : 'GitHub Profile URL',
+      question: hasGithubLabelOnly
+        ? 'We saw "GitHub" listed on your resume without a valid embedded URL behind it. Paste the link so we can make it clickable, or type NA.'
+        : 'For technical or data roles, hiring managers often open GitHub to verify real code.',
       placeholder: 'https://github.com/your-username (or type NA if non-technical)',
       inputType: 'text',
     });
   }
-  if (!hasPortfolio) {
+
+  if (hasPortfolioOrDemoUrl) {
+    presentSections.push('Project / Portfolio Links');
+  } else {
     questions.push({
       id: 'portfolio',
       category: 'contact',
-      priority: 'optional',
-      title: 'Portfolio / Live Demo / Website',
-      question: 'Have a personal website, project demo, Kaggle, or design portfolio link to showcase?',
+      priority: hasPortfolioLabelOnly ? 'medium' : 'optional',
+      title: hasPortfolioLabelOnly
+        ? 'Portfolio / Demo URL Missing Behind Label'
+        : 'Portfolio / Live Demo / Website',
+      question: hasPortfolioLabelOnly
+        ? 'We saw a "Portfolio" / "Project Link" / "Live Demo" label without a valid embedded URL behind it. Paste the URL to make it clickable, or type NA.'
+        : 'Have a personal website, project demo, Kaggle, or design portfolio link to showcase?',
       placeholder: 'https://your-portfolio.com (or type NA)',
       inputType: 'text',
     });
@@ -223,8 +320,10 @@ export function analyzeResumeGaps(params: {
     });
   }
 
-  // Projects
-  const hasProjects = asList(data.projects).length > 0;
+  // Projects (also recognize project-like additional_sections like KEY IMPLEMENTATIONS)
+  const hasProjects =
+    asList(data.projects).length > 0 ||
+    hasAdditionalSectionKey(data, /project|implementation|case\s+study|portfolio/i);
   check(hasProjects, 'Projects');
   if (!hasProjects) {
     questions.push({
@@ -261,8 +360,15 @@ export function analyzeResumeGaps(params: {
     });
   }
 
-  // Certifications
-  const hasCerts = asList(data.certifications).length > 0;
+  // Certifications (also recognize cert-like additional_sections or cert links)
+  const hasCerts =
+    asList(data.certifications).length > 0 ||
+    hasAdditionalSectionKey(data, /certif|credential|license|licence|course|bootcamp/i) ||
+    allUrlsLower.some((u) =>
+      /credly\.com|coursera\.org\/(?:verify|account\/accomplishments)|udemy\.com\/certificate|codebasics\.io\/certificate|nptel\.ac\.in/i.test(
+        u,
+      ),
+    );
   check(hasCerts, 'Certifications');
   if (!hasCerts) {
     questions.push({

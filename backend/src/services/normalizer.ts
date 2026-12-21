@@ -8,6 +8,78 @@ function asString(val: unknown): string | null {
   return t ? t : null;
 }
 
+export function safeHttpUrl(val: unknown): string | null {
+  const s = asString(val);
+  if (!s) return null;
+  // Auto-prepend https:// for bare domain/profile strings like "linkedin.com/in/foo"
+  const candidate =
+    !/^[a-z][a-z0-9+.-]*:/i.test(s) &&
+    /^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/|$)/i.test(s)
+      ? `https://${s}`
+      : s;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function shortLinkLabel(label: unknown, url: string): string {
+  const raw = asString(label) || '';
+  const lowUrl = url.toLowerCase();
+  const lowLbl = raw.toLowerCase();
+  if (lowUrl.includes('linkedin.com')) return 'LinkedIn';
+  if (
+    /credly\.com|coursera\.org\/(?:verify|account\/accomplishments)|udemy\.com\/certificate|codebasics\.io\/certificate|nptel\.ac\.in|badgr\.com|accredible\.com/i.test(
+      lowUrl,
+    ) ||
+    lowLbl.includes('verify credential') ||
+    lowLbl.includes('certification link')
+  ) {
+    return lowLbl.includes('verify') ? 'Verify Credential' : 'Certificate';
+  }
+  if (lowUrl.includes('github.com')) {
+    if (raw && raw.length <= 24 && !raw.toLowerCase().startsWith('http') && !lowLbl.includes('github.com')) {
+      return raw;
+    }
+    return 'GitHub';
+  }
+  if (lowLbl.includes('presentation') || lowUrl.includes('powerbi.com/view')) return 'Presentation Link';
+  if (lowLbl.includes('live demo') || lowLbl.includes('demo')) return 'Live Demo';
+  if (lowLbl.includes('project link')) return 'Project Link';
+  if (lowLbl.includes('portfolio') || lowUrl.includes('portfolio')) return 'Portfolio';
+  if (raw && !raw.toLowerCase().startsWith('http') && raw.length <= 28 && !raw.includes('/')) {
+    return raw;
+  }
+  return 'Website';
+}
+
+function normalizeLinks(val: unknown): Array<{ label: string; url: string }> {
+  if (!Array.isArray(val)) return [];
+  const out: Array<{ label: string; url: string }> = [];
+  const seen = new Set<string>();
+  for (const item of val) {
+    if (typeof item === 'string') {
+      const url = safeHttpUrl(item);
+      if (url && !seen.has(url)) {
+        seen.add(url);
+        out.push({ label: shortLinkLabel(null, url), url });
+      }
+      continue;
+    }
+    const obj = asObject(item);
+    const url = safeHttpUrl(obj.url) || safeHttpUrl(obj.label);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    out.push({ label: shortLinkLabel(obj.label, url), url });
+  }
+  return out;
+}
+
 function asStringArray(val: unknown): string[] {
   if (val === null || val === undefined) return [];
   if (typeof val === 'string') {
@@ -89,11 +161,17 @@ function normalizeEntry(raw: unknown, kind: 'experience' | 'project' | 'educatio
       : typeof rawTech === 'string'
         ? rawTech.split(',').map((s) => s.trim()).filter(Boolean)
         : [];
+    const safeUrl = safeHttpUrl(obj.url);
+    const projectLinks = normalizeLinks(obj.links);
+    if (safeUrl && !projectLinks.some((l) => l.url === safeUrl)) {
+      projectLinks.unshift({ label: shortLinkLabel(null, safeUrl), url: safeUrl });
+    }
     return {
       ...base,
       name: asString(obj.name) || asString(obj.title),
       role: asString(obj.role),
-      url: asString(obj.url),
+      url: safeUrl || projectLinks[0]?.url || null,
+      links: projectLinks,
       technologies,
     };
   }
@@ -134,17 +212,7 @@ export function normalizeResumeForRenderer(
 ): Record<string, unknown> {
   const r = asObject(rawResume);
   const rawContact = asObject(r.contact);
-  const rawLinks = Array.isArray(rawContact.links) ? rawContact.links : [];
-
-  const links = rawLinks
-    .map((item) => {
-      if (typeof item === 'string') return { label: item, url: item };
-      const obj = asObject(item);
-      const label = asString(obj.label) || asString(obj.url);
-      const url = asString(obj.url) || asString(obj.label);
-      return label || url ? { label, url } : null;
-    })
-    .filter(Boolean);
+  const links = normalizeLinks(rawContact.links);
 
   const contact = {
     name: asString(rawContact.name) || fallbackName || 'Candidate',
@@ -152,9 +220,9 @@ export function normalizeResumeForRenderer(
     email: asString(rawContact.email),
     phone: asString(rawContact.phone),
     location: asString(rawContact.location),
-    website: asString(rawContact.website),
-    linkedin: asString(rawContact.linkedin),
-    github: asString(rawContact.github),
+    website: safeHttpUrl(rawContact.website),
+    linkedin: safeHttpUrl(rawContact.linkedin),
+    github: safeHttpUrl(rawContact.github),
     links,
   };
 
@@ -185,7 +253,7 @@ export function normalizeResumeForRenderer(
       name: asString(obj.name) || asString(obj.title),
       issuer: asString(obj.issuer),
       date: asString(obj.date),
-      url: asString(obj.url),
+      url: safeHttpUrl(obj.url),
     };
   });
 
@@ -217,7 +285,7 @@ export function normalizeResumeForRenderer(
       venue: asString(obj.venue),
       authors: asStringArray(obj.authors),
       date: asString(obj.date),
-      url: asString(obj.url),
+      url: safeHttpUrl(obj.url),
       description: asString(obj.description),
     };
   });

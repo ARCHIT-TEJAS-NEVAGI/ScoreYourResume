@@ -1,4 +1,4 @@
-{% from "partials/_entries.html" import render_entries, render_detail_list, render_languages, render_additional_sections %}
+{% from "partials/_entries.html" import render_contact_line, render_entries, render_detail_list, render_languages, render_additional_sections %}
 {% set contact_separator = " | " %}
 <!DOCTYPE html>
 <html lang="en">
@@ -37,7 +37,7 @@
     <header class="resume-header">
       <h1 class="resume-name">{{ contact.name }}</h1>
       {% if contact.title %}<p class="resume-headline">{{ contact.title }}</p>{% endif %}
-      {% if contact.lines %}<p class="contact-line">{{ contact.lines | join(contact_separator) }}</p>{% endif %}
+      {{ render_contact_line(contact, contact_separator) }}
     </header>
 
     {% if summary %}

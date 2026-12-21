@@ -136,6 +136,7 @@ class ProjectEntry(BaseResumeModel):
     name: Optional[str] = None
     role: Optional[str] = None
     url: Optional[str] = None
+    links: List[Link] = Field(default_factory=list)
     technologies: List[str] = Field(default_factory=list)
     start: Optional[str] = None
     end: Optional[str] = None
@@ -143,6 +144,11 @@ class ProjectEntry(BaseResumeModel):
     date_range: Optional[DateRange] = None
     description: Optional[str] = None
     bullets: List[str] = Field(default_factory=list)
+
+    @field_validator("links", mode="before")
+    @classmethod
+    def _coerce_project_links(cls, value):
+        return _none_to_list(value)
 
     @field_validator("technologies", mode="before")
     @classmethod

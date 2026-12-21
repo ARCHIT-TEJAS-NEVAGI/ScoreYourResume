@@ -5,13 +5,37 @@
    stay stable; each template styles these class names in its own CSS.
    ------------------------------------------------------------------------- -#}
 
+{% macro render_contact_line(contact, separator) -%}
+  {% if contact.get('contact_entries') %}
+  <p class="contact-line">
+    {%- for item in contact.contact_entries -%}
+      {%- if item.url -%}<a class="contact-link" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.text }}</a>{%- else -%}{{ item.text }}{%- endif -%}
+      {%- if not loop.last %}{{ separator }}{% endif -%}
+    {%- endfor -%}
+  </p>
+  {% elif contact.lines %}
+  <p class="contact-line">{{ contact.lines | join(separator) }}</p>
+  {% endif %}
+{%- endmacro %}
+
 {% macro render_entries(items) -%}
   {% for item in items %}
   <article class="entry">
-    {% if item.title or item.meta %}
+    {% if item.title or item.meta or item.get('links') %}
     <div class="entry-head">
       <div class="entry-titles">
-        {% if item.title %}<h3 class="entry-title">{{ item.title }}</h3>{% endif %}
+        {% if item.title or item.get('links') %}
+        <h3 class="entry-title">
+          {{ item.title or "" }}
+          {%- if item.get('links') -%}
+            <span class="entry-links">
+              {%- for lk in item.links -%}
+                <a class="inline-link" href="{{ lk.url }}" target="_blank" rel="noopener noreferrer">{{ lk.label }}</a>{% if not loop.last %} · {% endif %}
+              {%- endfor -%}
+            </span>
+          {%- endif -%}
+        </h3>
+        {% endif %}
         {% if item.meta %}<p class="entry-subtitle">{{ item.meta }}</p>{% endif %}
       </div>
       {% if item.dates %}<span class="entry-dates">{{ item.dates }}</span>{% endif %}
@@ -37,7 +61,7 @@
       <span class="detail-title">{{ item.title }}</span>
       {% if item.meta %}<span class="detail-meta"> — {{ item.meta }}</span>{% endif %}
       {% if item.dates %}<span class="detail-meta"> · {{ item.dates }}</span>{% endif %}
-      {% if item.url %}<span class="detail-meta"> · {{ item.url }}</span>{% endif %}
+      {% if item.url %}<span class="detail-meta"> · <a class="inline-link" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.url_label or "Verify" }}</a></span>{% endif %}
       {% if item.description %}<p class="detail-desc">{{ item.description }}</p>{% endif %}
     </li>
     {% endfor %}

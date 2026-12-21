@@ -50,6 +50,19 @@ body {
 h1, h2, h3, h4, p, ul, ol { margin: 0; padding: 0; }
 
 a { color: inherit; text-decoration: none; }
+.contact-link,
+.inline-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 0.75px;
+  text-underline-offset: 2px;
+}
+.entry-links {
+  margin-left: 2mm;
+  font-size: var(--contact-size);
+  font-weight: 400;
+  color: var(--muted);
+}
 
 /* ---- page layout -------------------------------------------------------- */
 .page { max-width: 210mm; margin: 0 auto; }

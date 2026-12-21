@@ -12,7 +12,89 @@ from __future__ import annotations
 
 import re
 
-from app.schemas.responses import ContactInfo, EducationEntry, ExperienceEntry, ResumeData
+from app.schemas.responses import (
+    ContactInfo,
+    EducationEntry,
+    ExperienceEntry,
+    ExtractedLink,
+    ResumeData,
+)
+
+_URL_RE = re.compile(r"https?://[^\s<>()\[\]\"',;]+", re.IGNORECASE)
+_BARE_PROFILE_URL_RE = re.compile(
+    r"\b((?:www\.)?(?:linkedin\.com/in/[^\s|,;]+|github\.com/[A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)?))",
+    re.IGNORECASE,
+)
+_PORTFOLIO_HOST_RE = re.compile(
+    r"(?:vercel\.app|netlify\.app|github\.io|codebasics\.io/portfolio|behance\.net|"
+    r"dribbble\.com|kaggle\.com|linktr\.ee|notion\.site|medium\.com|dev\.to|"
+    r"portfolio|personal)",
+    re.IGNORECASE,
+)
+_CERT_HOST_RE = re.compile(
+    r"(?:credly\.com|coursera\.org/verify|coursera\.org/account/accomplishments|"
+    r"udemy\.com/certificate|codebasics\.io/certificate|nptel\.ac\.in|"
+    r"certificates?\.|badgr\.com|accredible\.com)",
+    re.IGNORECASE,
+)
+_PROJECT_LINK_LABEL_RE = re.compile(
+    r"^(?:project\s+link|live\s+demo|demo|github|repo|repository|source(?:\s+code)?|"
+    r"presentation(?:\s+link)?|slides|deployed|app\s+link|website|web\s+app)$",
+    re.IGNORECASE,
+)
+_LINK_TOKEN_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "using", "from", "into", "over", "project", "link",
+    "live", "demo", "presentation", "github", "certification", "verify", "credential",
+    "certificate", "website", "portfolio", "analysis", "system", "app", "application",
+    "web", "data", "tool", "tools", "built", "developed", "created",
+})
+
+
+def _clean_short_link_label(label: str | None, url: str) -> str:
+    """Return a short, human-readable anchor label (Option A) for an extracted URL."""
+    raw = re.sub(r"[\ue000-\uf8ff\ufffd]", " ", (label or "")).strip()
+    raw = re.sub(r"\s+", " ", raw).strip(" |·•–—-")
+    low_url = url.lower()
+    low_lbl = raw.lower()
+    if "linkedin.com" in low_url:
+        return "LinkedIn"
+    if _CERT_HOST_RE.search(low_url) or "verify credential" in low_lbl or "certification link" in low_lbl:
+        return "Verify Credential" if "verify" in low_lbl else "Certificate"
+    if "github.com" in low_url:
+        if raw and len(raw) <= 24 and not raw.lower().startswith("http") and "github.com" not in low_lbl:
+            return raw
+        return "GitHub"
+    if "presentation" in low_lbl or "powerbi.com/view" in low_url or "docs.google.com/presentation" in low_url:
+        return "Presentation Link"
+    if "live demo" in low_lbl or "demo" in low_lbl:
+        return "Live Demo"
+    if "project link" in low_lbl:
+        return "Project Link"
+    if "portfolio" in low_lbl or "portfolio" in low_url:
+        return "Portfolio"
+    if raw and not raw.lower().startswith("http") and len(raw) <= 28 and "/" not in raw:
+        return raw
+    return "Website"
+
+
+def _is_github_profile_url(url: str) -> bool:
+    m = re.match(r"^https?://(?:www\.)?github\.com/([^/?#]+)/?(?:[?#].*)?$", url.strip(), re.I)
+    return bool(m and m.group(1).lower() not in {"topics", "features", "explore", "orgs", "settings"})
+
+
+def _is_github_repo_url(url: str) -> bool:
+    m = re.match(r"^https?://(?:www\.)?github\.com/([^/?#]+)/([^/?#]+)", url.strip(), re.I)
+    return bool(m and m.group(2).lower() not in {"", "followers", "following", "repositories", "stars"})
+
+
+def _link_tokens(text: str | None) -> set[str]:
+    if not text:
+        return set()
+    return {
+        tok
+        for tok in re.findall(r"[a-z0-9]+", text.lower())
+        if len(tok) >= 3 and tok not in _LINK_TOKEN_STOPWORDS
+    }
 
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
@@ -538,11 +620,12 @@ _PUA_BULLET_GLYPHS_RE = re.compile(r"[\uf0b7\uf0a7\uf0d8\uf076\uf0fc\uf02d]")
 class ResumeExtractor:
     """Extract structured resume data from raw text."""
 
-    def extract(self, raw_text: str) -> ResumeData:
+    def extract(self, raw_text: str, links: list[dict] | None = None) -> ResumeData:
         """Parse raw text into a structured :class:`ResumeData` model.
 
         Args:
             raw_text: Normalised text extracted from a resume document.
+            links: Optional embedded hyperlinks extracted from PDF/DOCX annotations.
 
         Returns:
             ResumeData: Structured resume with ``extracted=True``.
@@ -555,7 +638,9 @@ class ResumeExtractor:
         text = "\n".join(lines)
         non_empty = [line for line in lines if line]
 
+        extracted_links = self._normalize_extracted_links(links or [], non_empty)
         contact = self._extract_contact(non_empty[:10])
+        self._apply_links_to_contact(contact, extracted_links)
         summary = self._extract_summary(lines)
         skills = self._extract_skills(text, lines)
         education = self._extract_education(lines)
@@ -563,6 +648,7 @@ class ResumeExtractor:
 
         sections = self._split_sections(lines)
         projects = self._extract_projects(lines)
+        self._apply_links_to_projects(projects, extracted_links)
         certifications = self._extract_certifications(lines)
         languages = self._extract_languages(lines)
         publications = self._extract_publications(lines)
@@ -587,9 +673,146 @@ class ResumeExtractor:
             interests=interests,
             references=references,
             additional_sections=additional_sections,
+            links=extracted_links,
             raw_text=raw_text,
             extracted=True,
         )
+
+    @staticmethod
+    def _normalize_extracted_links(raw_links: list[dict], non_empty_lines: list[str]) -> list[ExtractedLink]:
+        """Validate embedded links and also pick up plain-text URLs from header lines."""
+        out: list[ExtractedLink] = []
+        seen: set[tuple[str, str]] = set()
+
+        def _add(label: str | None, url: str, page: int = 1, context: str | None = None) -> None:
+            clean_url = (url or "").strip().rstrip(".,;)")
+            if not re.match(r"^https?://\S+$", clean_url, re.IGNORECASE):
+                return
+            short_label = _clean_short_link_label(label, clean_url)
+            # Deduplicate regional/www variants (e.g. in.linkedin.com vs www.linkedin.com)
+            norm_url = re.sub(
+                r"^https?://(?:www\.|[a-z]{2}\.)?linkedin\.com/",
+                "https://linkedin.com/",
+                clean_url.lower(),
+            ).rstrip("/")
+            key = (norm_url, short_label.lower())
+            if key in seen:
+                return
+            seen.add(key)
+            out.append(
+                ExtractedLink(
+                    label=short_label,
+                    url=clean_url,
+                    page=max(1, int(page or 1)),
+                    context=(context or "").strip()[:260] or None,
+                )
+            )
+
+        for item in raw_links:
+            if not isinstance(item, dict):
+                continue
+            _add(
+                str(item.get("label") or ""),
+                str(item.get("url") or ""),
+                int(item.get("page") or 1),
+                str(item.get("context") or "") or None,
+            )
+
+        # Pick up plain-text URLs visible in the document (e.g. "linkedin.com/in/foo")
+        header_sample = "\n".join(non_empty_lines[:10])
+        for m in _URL_RE.finditer(header_sample):
+            _add(None, m.group(0), 1, header_sample[:200])
+        for m in _BARE_PROFILE_URL_RE.finditer(header_sample):
+            bare = m.group(1).strip().rstrip(".,;)")
+            full = bare if bare.lower().startswith("http") else f"https://{bare}"
+            _add(None, full, 1, header_sample[:200])
+
+        return out
+
+    @staticmethod
+    def _apply_links_to_contact(contact: ContactInfo, links: list[ExtractedLink]) -> None:
+        """Assign LinkedIn, GitHub profile, Portfolio/Website, and extra header links."""
+        used_urls: set[str] = set()
+        for lk in links:
+            low = lk.url.lower()
+            lbl = lk.label.lower()
+            if not contact.linkedin and "linkedin.com" in low:
+                contact.linkedin = lk.url
+                used_urls.add(lk.url)
+            elif not contact.github and _is_github_profile_url(lk.url):
+                contact.github = lk.url
+                used_urls.add(lk.url)
+            elif (
+                not contact.website
+                and not _CERT_HOST_RE.search(low)
+                and not _is_github_repo_url(lk.url)
+                and lbl not in {"live demo", "demo", "project link", "presentation link", "slides", "repo", "repository"}
+                and (lbl in {"portfolio", "website", "personal site"} or _PORTFOLIO_HOST_RE.search(low))
+            ):
+                contact.website = lk.url
+                used_urls.add(lk.url)
+
+        # Keep any extra non-project, non-cert header/profile links on contact.links
+        for lk in links:
+            if lk.url in used_urls:
+                continue
+            low = lk.url.lower()
+            if _CERT_HOST_RE.search(low) or _is_github_repo_url(lk.url):
+                continue
+            if _PROJECT_LINK_LABEL_RE.match(lk.label) and lk.label.lower() not in {"portfolio", "website"}:
+                continue
+            if lk.page == 1 and lk.label.lower() in {"portfolio", "website", "kaggle", "medium", "behance", "dribbble", "scholar", "blog"}:
+                contact.links.append(lk)
+                used_urls.add(lk.url)
+
+    @staticmethod
+    def _apply_links_to_projects(projects: list[ExperienceEntry], links: list[ExtractedLink]) -> None:
+        """Attach embedded project/demo/repo/presentation links to matching projects."""
+        if not projects or not links:
+            return
+
+        project_links = [
+            lk
+            for lk in links
+            if not _CERT_HOST_RE.search(lk.url.lower())
+            and "linkedin.com" not in lk.url.lower()
+            and not _is_github_profile_url(lk.url)
+            and (
+                _is_github_repo_url(lk.url)
+                or _PROJECT_LINK_LABEL_RE.match(lk.label)
+                or bool(re.search(r"vercel\.app|netlify\.app|onrender\.com|powerbi\.com/view", lk.url, re.I))
+            )
+            and lk.label.lower() not in {"portfolio"}
+        ]
+        if not project_links:
+            return
+
+        proj_tokens = [
+            (_link_tokens(f"{p.title or ''} {p.description or ''}"), p)
+            for p in projects
+        ]
+
+        for lk in project_links:
+            # Match by URL slug + context overlap against project title/description
+            lk_tok = _link_tokens(f"{lk.context or ''} {lk.url}")
+            best_score = 0
+            best_proj: ExperienceEntry | None = None
+            for p_tok, proj in proj_tokens:
+                if not p_tok:
+                    continue
+                overlap = len(lk_tok & p_tok)
+                # Boost exact title substring inside context
+                title_low = (proj.title or "").lower().strip()
+                if title_low and len(title_low) >= 6 and title_low in (lk.context or "").lower():
+                    overlap += 5
+                if overlap > best_score:
+                    best_score = overlap
+                    best_proj = proj
+            if best_proj is not None and best_score >= 1:
+                if not any(existing.url == lk.url for existing in best_proj.links):
+                    best_proj.links.append(lk)
+                if not best_proj.url:
+                    best_proj.url = lk.url
 
     # ------------------------------------------------------------------ #
     # Contact block (name, email, phone, location)

@@ -20,6 +20,15 @@ class HealthResponse(BaseModel):
     status: str = Field(default="healthy", examples=["healthy"])
 
 
+class ExtractedLink(BaseModel):
+    """A clickable hyperlink extracted from a PDF/DOCX document."""
+
+    label: str
+    url: str
+    page: int = 1
+    context: str | None = None
+
+
 class ContactInfo(BaseModel):
     """Contact details extracted from a resume."""
 
@@ -27,6 +36,10 @@ class ContactInfo(BaseModel):
     email: str | None = None
     phone: str | None = None
     location: str | None = None
+    linkedin: str | None = None
+    github: str | None = None
+    website: str | None = None
+    links: list[ExtractedLink] = Field(default_factory=list)
 
 
 class EducationEntry(BaseModel):
@@ -45,6 +58,8 @@ class ExperienceEntry(BaseModel):
     title: str | None = None
     dates: str | None = None
     description: str | None = None
+    url: str | None = None
+    links: list[ExtractedLink] = Field(default_factory=list)
 
 
 class ResumeData(BaseModel):
@@ -69,6 +84,7 @@ class ResumeData(BaseModel):
     interests: list[str] = Field(default_factory=list)
     references: list[str] = Field(default_factory=list)
     additional_sections: dict[str, str] = Field(default_factory=dict)
+    links: list[ExtractedLink] = Field(default_factory=list)
     raw_text: str = Field(default="")
     page_count: int | None = None
     extracted: bool = Field(default=False)

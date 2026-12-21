@@ -61,6 +61,7 @@ class ParseService:
         try:
             parser = get_parser(extension)
             text = parser.extract(file_path)
+            raw_links = parser.extract_links(file_path) if hasattr(parser, "extract_links") else []
         except ParseAPIError:
             raise
         except Exception as exc:  # never let a raw error escape the service
@@ -69,12 +70,16 @@ class ParseService:
 
         elapsed_ms = (time.perf_counter() - started) * 1000
         logger.info(
-            "Parsed '{}' in {:.1f} ms ({} characters)", display_name, elapsed_ms, len(text)
+            "Parsed '{}' in {:.1f} ms ({} characters, {} links)",
+            display_name,
+            elapsed_ms,
+            len(text),
+            len(raw_links),
         )
 
         # Structured view of the same text; the full extraction is always kept
         # in both `text` and `data.raw_text`, so nothing is dropped either way.
-        data = _extractor.extract(text)
+        data = _extractor.extract(text, links=raw_links)
         data.extracted = bool(text.strip())
 
         return ParseResponse(

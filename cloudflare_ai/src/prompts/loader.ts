@@ -136,6 +136,7 @@ export function buildOptimizerPrompt(input: OptimizerRequest): string {
     `- SUMMARY (summary): COMPLETELY rewrite the professional summary from scratch for "${targetRole || 'the target role'}"${targetCompany ? ` at ${targetCompany}` : ''}. Lead with the candidate's strongest transferable execution, technical stack, systems, projects, and outcomes proven in the original resume that directly solve what this company and JD need. Drop old-role identity clichés (like "delivering training", "instructor", "seeking an entry-level opportunity") unless the JD explicitly requests them.`,
     '- BULLET REFRAMING (SAME FACTS, TARGET-ROLE LENS): Keep every historical employer, job title, and date 100% accurate and truthful, BUT rewrite every bullet point to foreground the hands-on building, engineering, automation, analysis, architecture, debugging, deployment, API, or business-execution aspects ALREADY present in the original resume that match the target role & company.',
     '- PRIORITIZATION & COMPLETENESS: Treat the ENTIRE original resume as your RAG source of truth. Reorder skills, experience emphasis, and projects so the most JD/company-relevant items appear first. NEVER collapse the resume to just 3-4 bare sections — keep and polish Projects / Key Implementations (with technologies & bullets), Certifications, Languages, Awards, Volunteer work, Publications, and all custom sections in additional_sections.',
+    '- PRESERVE EMBEDDED HYPERLINKS EXACTLY: Retain EVERY supplied URL verbatim (`contact.linkedin`, `contact.github`, `contact.website`, `contact.links`, `projects[].url`, `projects[].links`, `certifications[].url`, `publications[].url`). Use clean short labels like "LinkedIn", "GitHub", "Portfolio", "Live Demo", "Project Link", "Presentation Link", or "Verify Credential". NEVER invent, modify, shorten, or drop any URL.',
     '- STRICT TRUTHFULNESS: Every skill, tool, employer, degree, date, certification, and metric MUST come strictly from the original resume. Never fabricate or invent facts.',
     '- OUTPUT FORMAT: Return ONE compact JSON object with EXACTLY top-level keys {"resume":{...},"atsAnalysis":{...}}.',
   ].filter(Boolean);
@@ -175,7 +176,7 @@ export function buildVerifierPrompt(input: VerifierRequest): string {
   prompt +=
     '\n\n---\n\n## Practical Verification Note\n' +
     '- Career-pivot reframing IS ALLOWED and EXPECTED: rewriting contact.title for the target role, completely rewriting the summary around transferable verified skills, reordering skills/projects, and reframing bullets to emphasize hands-on execution already present in the original resume must NOT fail verification.\n' +
-    '- Do NOT fail verification solely for grammar/wording improvements, bullet reordering, date normalization, or moving an existing section (e.g. "KEY IMPLEMENTATIONS" -> "projects").\n' +
+    '- Do NOT fail verification solely for grammar/wording improvements, bullet reordering, date normalization, keeping supplied hyperlink URLs with short labels (e.g. "LinkedIn", "GitHub", "Live Demo", "Verify Credential"), or moving an existing section (e.g. "KEY IMPLEMENTATIONS" -> "projects").\n' +
     '- Set passed=false ONLY for clear fabricated facts (invented employers, degrees, dates, certifications, tools never in the original resume, or fake numerical metrics).';
   return prompt;
 }

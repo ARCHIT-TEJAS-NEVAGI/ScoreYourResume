@@ -2,15 +2,33 @@ import {
   AlignmentType,
   BorderStyle,
   Document,
+  ExternalHyperlink,
   HeadingLevel,
   Packer,
   Paragraph,
   TabStopPosition,
   TabStopType,
   TextRun,
+  UnderlineType,
+  type ParagraphChild,
 } from 'docx';
-import { normalizeResumeForRenderer } from './normalizer.js';
+import { normalizeResumeForRenderer, safeHttpUrl, shortLinkLabel } from './normalizer.js';
 import type { TemplateKey } from '../types.js';
+
+function linkRun(label: string, url: string, accentHex: string, size = 18): ExternalHyperlink {
+  return new ExternalHyperlink({
+    link: url,
+    children: [
+      new TextRun({
+        text: label,
+        size,
+        color: accentHex,
+        font: 'Calibri',
+        underline: { type: UnderlineType.SINGLE, color: accentHex },
+      }),
+    ],
+  });
+}
 
 function str(v: unknown): string {
   return typeof v === 'string' ? v.trim() : '';
@@ -135,16 +153,52 @@ export async function generateResumeDocx(
     );
   }
 
-  const contactBits = [
-    str(contact.email),
-    str(contact.phone),
-    str(contact.location),
-    str(contact.linkedin),
-    str(contact.github),
-    str(contact.website),
-  ].filter(Boolean);
+  const contactChildren: ParagraphChild[] = [];
+  const pushSep = () => {
+    if (contactChildren.length > 0) {
+      contactChildren.push(
+        new TextRun({ text: '  |  ', size: 18, color: '8A8579', font: 'Calibri' }),
+      );
+    }
+  };
+  const email = str(contact.email);
+  if (email) {
+    pushSep();
+    contactChildren.push(
+      email.includes('@')
+        ? linkRun(email, `mailto:${email}`, accentHex, 18)
+        : new TextRun({ text: email, size: 18, color: '525049', font: 'Calibri' }),
+    );
+  }
+  for (const plain of [str(contact.phone), str(contact.location)]) {
+    if (!plain) continue;
+    pushSep();
+    contactChildren.push(new TextRun({ text: plain, size: 18, color: '525049', font: 'Calibri' }));
+  }
+  const seenContactUrls = new Set<string>();
+  for (const [label, rawUrl] of [
+    ['LinkedIn', contact.linkedin],
+    ['GitHub', contact.github],
+    ['Portfolio', contact.website],
+  ] as const) {
+    const safe = safeHttpUrl(rawUrl);
+    if (!safe || seenContactUrls.has(safe)) continue;
+    seenContactUrls.add(safe);
+    pushSep();
+    contactChildren.push(linkRun(shortLinkLabel(label, safe), safe, accentHex, 18));
+  }
+  const extraLinks = Array.isArray(contact.links)
+    ? (contact.links as Array<Record<string, unknown>>)
+    : [];
+  for (const lk of extraLinks) {
+    const safe = safeHttpUrl(lk.url);
+    if (!safe || seenContactUrls.has(safe)) continue;
+    seenContactUrls.add(safe);
+    pushSep();
+    contactChildren.push(linkRun(shortLinkLabel(lk.label, safe), safe, accentHex, 18));
+  }
 
-  if (contactBits.length > 0) {
+  if (contactChildren.length > 0) {
     children.push(
       new Paragraph({
         alignment: headerAlignment,
@@ -152,14 +206,7 @@ export async function generateResumeDocx(
         border: {
           bottom: { color: 'DDD4C3', size: 6, style: BorderStyle.SINGLE, space: 6 },
         },
-        children: [
-          new TextRun({
-            text: contactBits.join('  |  '),
-            size: 18,
-            color: '525049',
-            font: 'Calibri',
-          }),
-        ],
+        children: contactChildren,
       }),
     );
   }
@@ -229,10 +276,53 @@ export async function generateResumeDocx(
       const name = str(proj.name) || 'Project';
       const tech = strList(proj.technologies);
       const dateStr = formatDateRange(proj);
-      const sub = [str(proj.role), tech.length > 0 ? tech.join(', ') : '', str(proj.url)]
+      const titleChildren: ParagraphChild[] = [
+        new TextRun({ text: name, bold: true, size: 21, color: '161614', font: 'Calibri' }),
+      ];
+      const projLinks: Array<{ label: string; url: string }> = [];
+      const seenProjUrls = new Set<string>();
+      const rawProjLinks = Array.isArray(proj.links)
+        ? (proj.links as Array<Record<string, unknown>>)
+        : [];
+      for (const lk of rawProjLinks) {
+        const safe = safeHttpUrl(lk.url);
+        if (!safe || seenProjUrls.has(safe)) continue;
+        seenProjUrls.add(safe);
+        projLinks.push({ label: shortLinkLabel(lk.label, safe), url: safe });
+      }
+      const primaryUrl = safeHttpUrl(proj.url);
+      if (primaryUrl && !seenProjUrls.has(primaryUrl)) {
+        projLinks.unshift({ label: shortLinkLabel(null, primaryUrl), url: primaryUrl });
+      }
+      for (let i = 0; i < projLinks.length; i += 1) {
+        titleChildren.push(
+          new TextRun({ text: i === 0 ? '   ' : ' · ', size: 18, color: '8A8579', font: 'Calibri' }),
+        );
+        titleChildren.push(linkRun(projLinks[i].label, projLinks[i].url, accentHex, 18));
+      }
+      if (dateStr) {
+        titleChildren.push(
+          new TextRun({ text: `\t${dateStr}`, size: 19, color: '525049', font: 'Calibri' }),
+        );
+      }
+      children.push(
+        new Paragraph({
+          spacing: { before: 110, after: 20 },
+          tabStops: [{ type: TabStopType.RIGHT, position: TabStopPosition.MAX }],
+          children: titleChildren,
+        }),
+      );
+      const sub = [str(proj.role), tech.length > 0 ? tech.join(', ') : '']
         .filter(Boolean)
         .join(' · ');
-      children.push(...roleRow(name, dateStr, sub || undefined));
+      if (sub) {
+        children.push(
+          new Paragraph({
+            spacing: { after: 30 },
+            children: [new TextRun({ text: sub, italics: true, size: 19, color: '525049', font: 'Calibri' })],
+          }),
+        );
+      }
 
       const bullets = strList(proj.bullets);
       if (bullets.length > 0) {
@@ -266,11 +356,39 @@ export async function generateResumeDocx(
     }
   }
 
-  // Certifications
-  const certs = strList(resume.certifications);
-  if (certs.length > 0) {
+  // Certifications (with clickable verification link when available)
+  const rawCerts = Array.isArray(resume.certifications) ? resume.certifications : [];
+  if (rawCerts.length > 0) {
     children.push(sectionHeader('Certifications', accentHex));
-    for (const c of certs) children.push(bulletParagraph(c));
+    for (const rawCert of rawCerts) {
+      if (typeof rawCert === 'string') {
+        if (rawCert.trim()) children.push(bulletParagraph(rawCert.trim()));
+        continue;
+      }
+      if (!rawCert || typeof rawCert !== 'object') continue;
+      const c = rawCert as Record<string, unknown>;
+      const cName = str(c.name) || str(c.title);
+      if (!cName) continue;
+      const meta = [str(c.issuer), str(c.date)].filter(Boolean).join(' · ');
+      const certUrl = safeHttpUrl(c.url);
+      const cChildren: ParagraphChild[] = [
+        new TextRun({ text: cName, size: 20, color: '24231F', font: 'Calibri' }),
+      ];
+      if (meta) {
+        cChildren.push(new TextRun({ text: ` — ${meta}`, size: 19, color: '525049', font: 'Calibri' }));
+      }
+      if (certUrl) {
+        cChildren.push(new TextRun({ text: ' · ', size: 19, color: '8A8579', font: 'Calibri' }));
+        cChildren.push(linkRun(shortLinkLabel(null, certUrl), certUrl, accentHex, 19));
+      }
+      children.push(
+        new Paragraph({
+          bullet: { level: 0 },
+          spacing: { after: 35 },
+          children: cChildren,
+        }),
+      );
+    }
   }
 
   // Awards

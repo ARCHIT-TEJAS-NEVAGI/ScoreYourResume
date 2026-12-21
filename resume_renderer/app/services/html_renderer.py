@@ -165,8 +165,54 @@ def _entry_body(entry) -> tuple[list[str], Optional[list[str]]]:
 # Section normalizers
 # --------------------------------------------------------------------------
 
+_CERT_URL_RE = re.compile(
+    r"(?:credly\.com|coursera\.org/(?:verify|account/accomplishments)|"
+    r"udemy\.com/certificate|codebasics\.io/certificate|nptel\.ac\.in|"
+    r"badgr\.com|accredible\.com)",
+    re.IGNORECASE,
+)
+
+
+def _safe_http_url(value: Any) -> Optional[str]:
+    text = _clean(value)
+    if not text:
+        return None
+    if not re.match(r"^[a-z][a-z0-9+.-]*:", text, re.IGNORECASE):
+        if re.match(r"^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/|$)", text, re.IGNORECASE):
+            text = f"https://{text}"
+    if re.match(r"^https?://\S+$", text, re.IGNORECASE):
+        return text
+    return None
+
+
+def _short_link_label(url: str, fallback: Optional[str] = None, default_label: str = "Website") -> str:
+    raw = _clean(fallback) or ""
+    low_url = url.lower()
+    low_lbl = raw.lower()
+    if "linkedin.com" in low_url:
+        return "LinkedIn"
+    if _CERT_URL_RE.search(low_url) or "verify credential" in low_lbl or "certification link" in low_lbl:
+        return "Verify Credential" if "verify" in low_lbl else "Certificate"
+    if "github.com" in low_url:
+        if raw and len(raw) <= 24 and not low_lbl.startswith("http") and "github.com" not in low_lbl:
+            return raw
+        return "GitHub"
+    if "presentation" in low_lbl or "powerbi.com/view" in low_url:
+        return "Presentation Link"
+    if "live demo" in low_lbl or "demo" in low_lbl:
+        return "Live Demo"
+    if "project link" in low_lbl:
+        return "Project Link"
+    if "portfolio" in low_lbl or "portfolio" in low_url:
+        return "Portfolio"
+    if raw and not low_lbl.startswith("http") and len(raw) <= 28 and "/" not in raw:
+        return raw
+    return default_label
+
+
 def _build_contact(contact) -> dict:
-    lines = []
+    # Keep ``lines`` in the exact original contract order for backward compat.
+    lines: list[str] = []
     for value in (
         contact.email,
         contact.phone,
@@ -182,10 +228,47 @@ def _build_contact(contact) -> dict:
         url = _clean(link.url)
         if url:
             lines.append(_clean(link.label) or url)
+
+    # Build clickable short-label entries (Option A) for HTML/PDF rendering.
+    items: list[dict[str, Optional[str]]] = []
+    seen_urls: set[str] = set()
+
+    email = _clean(contact.email)
+    if email:
+        items.append({"text": email, "url": f"mailto:{email}" if "@" in email else None})
+
+    for plain in (contact.phone, contact.location):
+        cleaned = _clean(plain)
+        if cleaned:
+            items.append({"text": cleaned, "url": None})
+
+    for label, raw_url in (
+        ("LinkedIn", contact.linkedin),
+        ("GitHub", contact.github),
+        ("Portfolio", contact.website),
+    ):
+        cleaned = _clean(raw_url)
+        safe = _safe_http_url(cleaned)
+        if safe and safe not in seen_urls:
+            seen_urls.add(safe)
+            display = _short_link_label(safe, label, label)
+            items.append({"text": display, "url": safe})
+        elif cleaned and not safe:
+            items.append({"text": cleaned, "url": None})
+
+    for link in contact.links or []:
+        safe = _safe_http_url(link.url)
+        if not safe or safe in seen_urls:
+            continue
+        seen_urls.add(safe)
+        display = _short_link_label(safe, link.label, "Link")
+        items.append({"text": display, "url": safe})
+
     return {
         "name": _clean(contact.name) or "",
         "title": _clean(contact.title),
         "lines": lines,
+        "contact_entries": items,
     }
 
 
@@ -194,7 +277,7 @@ def _render_entries(raw_items, mapper: Callable) -> Optional[list[dict]]:
     return entries or None
 
 
-def _entry_shape(title, meta, dates, tech, bullets, paragraphs) -> Optional[dict]:
+def _entry_shape(title, meta, dates, tech, bullets, paragraphs, links=None) -> Optional[dict]:
     entry = {
         "title": title,
         "meta": meta,
@@ -203,6 +286,8 @@ def _entry_shape(title, meta, dates, tech, bullets, paragraphs) -> Optional[dict
         "bullets": bullets,
         "paragraphs": paragraphs,
     }
+    if links:
+        entry["links"] = links
     return entry if _has_value(entry) else None
 
 
@@ -221,13 +306,36 @@ def _experience_entry(raw) -> Optional[dict]:
 def _project_entry(raw) -> Optional[dict]:
     bullets, paragraphs = _entry_body(raw)
     tech = ", ".join(_clean_list(raw.technologies)) or None
+    links: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    for lk in getattr(raw, "links", None) or []:
+        safe = _safe_http_url(getattr(lk, "url", None))
+        if not safe or safe in seen_urls:
+            continue
+        seen_urls.add(safe)
+        links.append(
+            {
+                "label": _short_link_label(safe, getattr(lk, "label", None), "Project Link"),
+                "url": safe,
+            }
+        )
+    safe_primary = _safe_http_url(raw.url)
+    if safe_primary and safe_primary not in seen_urls:
+        links.insert(
+            0,
+            {
+                "label": _short_link_label(safe_primary, None, "Project Link"),
+                "url": safe_primary,
+            },
+        )
     return _entry_shape(
         title=_clean(raw.name),
-        meta=_join_meta(raw.role, raw.url),
+        meta=_clean(raw.role),
         dates=_dates(raw.start, raw.end, raw.current),
         tech=tech,
         bullets=bullets,
         paragraphs=paragraphs,
+        links=links or None,
     )
 
 
@@ -260,23 +368,27 @@ def _render_detail_items(raw_items, mapper: Callable) -> Optional[list[dict]]:
     return items or None
 
 
-def _detail_shape(title, meta, dates, url, description) -> Optional[dict]:
+def _detail_shape(title, meta, dates, url, description, url_label=None) -> Optional[dict]:
+    safe_url = _safe_http_url(url)
     item = {
         "title": title,
         "meta": meta,
         "dates": dates,
-        "url": url,
+        "url": safe_url,
+        "url_label": url_label if safe_url else None,
         "description": description,
     }
     return item if _has_value(item) else None
 
 
 def _certification_item(raw) -> Optional[dict]:
+    safe_url = _safe_http_url(raw.url)
     return _detail_shape(
         title=_clean(raw.name),
         meta=_clean(raw.issuer),
         dates=_clean(raw.date),
-        url=_clean(raw.url),
+        url=safe_url,
+        url_label=_short_link_label(safe_url, None, "Certificate") if safe_url else None,
         description=None,
     )
 
@@ -294,11 +406,13 @@ def _award_item(raw) -> Optional[dict]:
 def _publication_item(raw) -> Optional[dict]:
     authors = ", ".join(_clean_list(raw.authors)) or None
     meta = "; ".join(part for part in (authors, _clean(raw.venue)) if part) or None
+    safe_url = _safe_http_url(raw.url)
     return _detail_shape(
         title=_clean(raw.title),
         meta=meta,
         dates=_clean(raw.date),
-        url=_clean(raw.url),
+        url=safe_url,
+        url_label="View Paper" if safe_url else None,
         description=_clean(raw.description),
     )
 

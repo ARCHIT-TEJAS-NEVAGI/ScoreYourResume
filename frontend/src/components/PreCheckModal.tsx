@@ -2,6 +2,8 @@ import { useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   Info,
   Loader2,
@@ -34,6 +36,10 @@ export function PreCheckModal({
   onProceed,
 }: PreCheckModalProps) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [showOptional, setShowOptional] = useState(false);
+
+  const coreQuestions = preCheck.questions.filter((q) => q.priority !== 'optional');
+  const optionalQuestions = preCheck.questions.filter((q) => q.priority === 'optional');
 
   function updateAnswer(id: string, value: string) {
     setAnswers((prev) => ({ ...prev, [id]: value }));
@@ -71,6 +77,110 @@ export function PreCheckModal({
   }
 
   const answeredCount = preCheck.questions.filter((q) => (answers[q.id] || '').trim().length > 0).length;
+
+  function renderQuestionCard(q: PreCheckQuestion) {
+    const val = answers[q.id] || '';
+    const naActive = isMarkedNa(val);
+    const priorityStyle =
+      q.priority === 'high'
+        ? 'bg-terracotta-soft text-terracotta border-terracotta-border'
+        : q.priority === 'medium'
+          ? 'bg-ochre-soft text-ochre border-ochre-border'
+          : 'bg-linen text-ink-muted border-rule';
+
+    const selectedSkills = val
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+
+    return (
+      <div
+        key={q.id}
+        className={`rounded-xl border p-4 space-y-2.5 transition ${
+          naActive ? 'border-rule/70 bg-paper/45 opacity-75' : 'border-rule bg-cream'
+        }`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="space-y-0.5 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-bold text-ink">{q.title}</h3>
+              <span
+                className={`px-2 py-0.5 rounded-full border text-[10px] font-mono uppercase tracking-wider ${priorityStyle}`}
+              >
+                {q.priority === 'high'
+                  ? 'High Impact'
+                  : q.priority === 'medium'
+                    ? 'Recommended'
+                    : 'Optional'}
+              </span>
+              {naActive && (
+                <span className="px-2 py-0.5 rounded-full bg-ink text-cream text-[10px] font-mono uppercase tracking-wider">
+                  Skipped (NA)
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-ink-muted leading-relaxed">{q.question}</p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => toggleNa(q.id)}
+            className={`px-3 py-1.5 rounded-lg border text-[11px] font-mono font-semibold transition shrink-0 ${
+              naActive
+                ? 'bg-ink text-cream border-ink'
+                : 'bg-paper text-ink-soft border-rule hover:border-ink'
+            }`}
+          >
+            {naActive ? 'Undo NA' : 'Mark NA'}
+          </button>
+        </div>
+
+        {/* Clickable JD skill chips */}
+        {q.suggestedValues && q.suggestedValues.length > 0 && !naActive && (
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {q.suggestedValues.map((skill) => {
+              const active = selectedSkills.includes(skill.toLowerCase());
+              return (
+                <button
+                  key={skill}
+                  type="button"
+                  onClick={() => toggleSuggestedSkill(q, skill)}
+                  className={`px-2.5 py-1 rounded-full text-xs font-medium border transition ${
+                    active
+                      ? 'bg-ink text-cream border-ink'
+                      : 'bg-paper text-ink-soft border-rule hover:border-terracotta'
+                  }`}
+                >
+                  {active ? '✓ ' : '+ '}
+                  {skill}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {q.inputType === 'textarea' ? (
+          <textarea
+            rows={2}
+            value={val}
+            disabled={naActive}
+            onChange={(e) => updateAnswer(q.id, e.target.value)}
+            placeholder={q.placeholder}
+            className="w-full rounded-lg border border-rule bg-paper/50 px-3 py-2 text-xs sm:text-sm text-ink focus:outline-none focus:bg-cream focus:border-ink disabled:cursor-not-allowed transition"
+          />
+        ) : (
+          <input
+            type="text"
+            value={val}
+            disabled={naActive}
+            onChange={(e) => updateAnswer(q.id, e.target.value)}
+            placeholder={q.placeholder}
+            className="w-full rounded-lg border border-rule bg-paper/50 px-3 py-2 text-xs sm:text-sm text-ink focus:outline-none focus:bg-cream focus:border-ink disabled:cursor-not-allowed transition"
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <section className="paper-card rounded-2xl p-6 md:p-8 space-y-6 animate-fade-up">
@@ -128,114 +238,37 @@ export function PreCheckModal({
         </p>
       </div>
 
-      {/* Questions list */}
-      <div className="space-y-4">
-        {preCheck.questions.map((q) => {
-          const val = answers[q.id] || '';
-          const naActive = isMarkedNa(val);
-          const priorityStyle =
-            q.priority === 'high'
-              ? 'bg-terracotta-soft text-terracotta border-terracotta-border'
-              : q.priority === 'medium'
-                ? 'bg-ochre-soft text-ochre border-ochre-border'
-                : 'bg-linen text-ink-muted border-rule';
+      {/* High-impact missing questions only */}
+      {coreQuestions.length > 0 ? (
+        <div className="space-y-4">
+          {coreQuestions.map(renderQuestionCard)}
+        </div>
+      ) : (
+        <div className="rounded-xl bg-forest-soft border border-forest-border px-4 py-4 flex items-center gap-3 text-sm text-forest">
+          <CheckCircle2 className="w-5 h-5 shrink-0" />
+          <div>
+            <strong className="font-semibold">Everything essential was found on your resume!</strong>{' '}
+            You can generate right away — or expand optional sections below if you&apos;d like to add more.
+          </div>
+        </div>
+      )}
 
-          const selectedSkills = val
-            .split(',')
-            .map((s) => s.trim().toLowerCase())
-            .filter(Boolean);
-
-          return (
-            <div
-              key={q.id}
-              className={`rounded-xl border p-4 space-y-2.5 transition ${
-                naActive
-                  ? 'border-rule/70 bg-paper/45 opacity-75'
-                  : 'border-rule bg-cream'
-              }`}
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="space-y-0.5 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-sm font-bold text-ink">{q.title}</h3>
-                    <span
-                      className={`px-2 py-0.5 rounded-full border text-[10px] font-mono uppercase tracking-wider ${priorityStyle}`}
-                    >
-                      {q.priority === 'high'
-                        ? 'High Impact'
-                        : q.priority === 'medium'
-                          ? 'Recommended'
-                          : 'Optional'}
-                    </span>
-                    {naActive && (
-                      <span className="px-2 py-0.5 rounded-full bg-ink text-cream text-[10px] font-mono uppercase tracking-wider">
-                        Skipped (NA)
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-ink-muted leading-relaxed">{q.question}</p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => toggleNa(q.id)}
-                  className={`px-3 py-1.5 rounded-lg border text-[11px] font-mono font-semibold transition shrink-0 ${
-                    naActive
-                      ? 'bg-ink text-cream border-ink'
-                      : 'bg-paper text-ink-soft border-rule hover:border-ink'
-                  }`}
-                >
-                  {naActive ? 'Undo NA' : 'Mark NA'}
-                </button>
-              </div>
-
-              {/* Clickable JD skill chips */}
-              {q.suggestedValues && q.suggestedValues.length > 0 && !naActive && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {q.suggestedValues.map((skill) => {
-                    const active = selectedSkills.includes(skill.toLowerCase());
-                    return (
-                      <button
-                        key={skill}
-                        type="button"
-                        onClick={() => toggleSuggestedSkill(q, skill)}
-                        className={`px-2.5 py-1 rounded-full text-xs font-medium border transition ${
-                          active
-                            ? 'bg-ink text-cream border-ink'
-                            : 'bg-paper text-ink-soft border-rule hover:border-terracotta'
-                        }`}
-                      >
-                        {active ? '✓ ' : '+ '}
-                        {skill}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {q.inputType === 'textarea' ? (
-                <textarea
-                  rows={2}
-                  value={val}
-                  disabled={naActive}
-                  onChange={(e) => updateAnswer(q.id, e.target.value)}
-                  placeholder={q.placeholder}
-                  className="w-full rounded-lg border border-rule bg-paper/50 px-3 py-2 text-xs sm:text-sm text-ink focus:outline-none focus:bg-cream focus:border-ink disabled:cursor-not-allowed transition"
-                />
-              ) : (
-                <input
-                  type="text"
-                  value={val}
-                  disabled={naActive}
-                  onChange={(e) => updateAnswer(q.id, e.target.value)}
-                  placeholder={q.placeholder}
-                  className="w-full rounded-lg border border-rule bg-paper/50 px-3 py-2 text-xs sm:text-sm text-ink focus:outline-none focus:bg-cream focus:border-ink disabled:cursor-not-allowed transition"
-                />
-              )}
-            </div>
-          );
-        })}
-      </div>
+      {/* Optional extras collapsed by default */}
+      {optionalQuestions.length > 0 && (
+        <div className="space-y-3 pt-1">
+          <button
+            type="button"
+            onClick={() => setShowOptional((prev) => !prev)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-rule bg-paper hover:border-ink-muted text-xs font-semibold text-ink-soft transition"
+          >
+            {showOptional ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            {showOptional ? 'Hide' : 'Add'} optional sections ({optionalQuestions.length})
+          </button>
+          {showOptional && (
+            <div className="space-y-4">{optionalQuestions.map(renderQuestionCard)}</div>
+          )}
+        </div>
+      )}
 
       {/* Footer actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-rule">
