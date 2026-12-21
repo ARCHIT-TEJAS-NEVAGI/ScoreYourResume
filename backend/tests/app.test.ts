@@ -914,10 +914,25 @@ describe('backend HTTP API', () => {
     const demo = await request(app).post('/api/auth/demo');
     const token = demo.body.accessToken as string;
 
-    // 1. Missing API key returns clean 503 AUTO_FIND_UNAVAILABLE
-    const unconfigured = await request(app)
+    // 0. Demo account is blocked from Auto-Find JD (403 DEMO_AUTO_FIND_LOCKED)
+    const demoBlocked = await request(app)
       .post('/api/job-description/auto-find')
       .set('Authorization', `Bearer ${token}`)
+      .send({ companyName: 'Tiny Startup', jobTitle: 'Python Engineer' });
+    expect(demoBlocked.status).toBe(403);
+    expect(demoBlocked.body.error.code).toBe('DEMO_AUTO_FIND_LOCKED');
+
+    // 1. Registered user with missing API key returns clean 503 AUTO_FIND_UNAVAILABLE
+    const regUser = await request(app).post('/api/auth/register').send({
+      name: 'AutoFind Tester',
+      email: 'autofind@example.com',
+      password: 'strong-password-789',
+    });
+    const realToken = regUser.body.accessToken as string;
+
+    const unconfigured = await request(app)
+      .post('/api/job-description/auto-find')
+      .set('Authorization', `Bearer ${realToken}`)
       .send({ companyName: 'Tiny Startup', jobTitle: 'Python Engineer' });
     expect(unconfigured.status).toBe(503);
     expect(unconfigured.body.error.code).toBe('AUTO_FIND_UNAVAILABLE');

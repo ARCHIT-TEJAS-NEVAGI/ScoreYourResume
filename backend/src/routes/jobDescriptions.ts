@@ -12,6 +12,7 @@ import {
   autoFindJobDescription,
 } from '../services/tavilyJdFinder.js';
 import type { JobDescriptionDoc } from '../types.js';
+import { isDemoUser } from '../utils/demo.js';
 import { generatePublicId } from '../utils/ids.js';
 
 const ALLOWED_JD_EXTS = new Set(['pdf', 'docx', 'doc', 'txt', 'png', 'jpg', 'jpeg', 'jfif']);
@@ -159,6 +160,15 @@ export function createJobDescriptionsRouter(config: Config, store: MongoStore): 
   // and scrapes the best scrapable result through the SSRF-safe scraper.
   router.post('/auto-find', requireAuth, async (req: AuthenticatedRequest, res, next) => {
     try {
+      if (isDemoUser(req.user)) {
+        return next(
+          Errors.forbidden(
+            'DEMO_AUTO_FIND_LOCKED',
+            'Auto-Find JD is available only for registered accounts. Create a free account to unlock automatic job description search — or use Paste Text, Upload File, or Import Link.',
+          ),
+        );
+      }
+
       const companyName =
         typeof req.body?.companyName === 'string' ? req.body.companyName.trim() : '';
       const jobTitle = typeof req.body?.jobTitle === 'string' ? req.body.jobTitle.trim() : '';
