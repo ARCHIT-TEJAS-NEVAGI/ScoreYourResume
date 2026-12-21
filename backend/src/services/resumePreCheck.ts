@@ -1,0 +1,510 @@
+export interface PreCheckQuestion {
+  id: string;
+  category: 'contact' | 'impact' | 'experience' | 'credentials' | 'extras' | 'role_fit';
+  priority: 'high' | 'medium' | 'optional';
+  title: string;
+  question: string;
+  placeholder: string;
+  inputType: 'text' | 'textarea';
+  suggestedValues?: string[];
+}
+
+export interface ResumePreCheckResult {
+  completenessPercent: number;
+  presentSections: string[];
+  missingCount: number;
+  questions: PreCheckQuestion[];
+  naHint: string;
+}
+
+const NA_VALUES = new Set([
+  '',
+  'na',
+  'n/a',
+  'n.a',
+  'n.a.',
+  'none',
+  'nil',
+  'nothing',
+  'not applicable',
+  'no',
+  'nope',
+  'skip',
+  '-',
+  '--',
+  'null',
+]);
+
+export function isNotApplicableValue(raw: unknown): boolean {
+  if (typeof raw !== 'string') return true;
+  const norm = raw.trim().toLowerCase().replace(/\s+/g, ' ');
+  return NA_VALUES.has(norm);
+}
+
+function asObject(val: unknown): Record<string, unknown> {
+  return val && typeof val === 'object' && !Array.isArray(val) ? (val as Record<string, unknown>) : {};
+}
+
+function asString(val: unknown): string {
+  return typeof val === 'string' ? val.trim() : '';
+}
+
+function asList(val: unknown): unknown[] {
+  return Array.isArray(val) ? val : [];
+}
+
+function splitLinesOrItems(raw: string): string[] {
+  return raw
+    .split(/\r?\n|;/)
+    .map((s) => s.replace(/^[\-\*•◦‣⁃\s]+/, '').trim())
+    .filter((s) => s.length > 0 && !isNotApplicableValue(s));
+}
+
+function splitCsvItems(raw: string): string[] {
+  return raw
+    .split(/[,;\n]/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && !isNotApplicableValue(s));
+}
+
+const JD_TECH_VOCAB = [
+  'Python', 'JavaScript', 'TypeScript', 'Java', 'C++', 'C#', 'Go', 'Rust', 'SQL',
+  'React', 'Next.js', 'Vue', 'Angular', 'Node.js', 'Express', 'FastAPI', 'Django', 'Flask',
+  'Spring Boot', 'HTML', 'CSS', 'Tailwind CSS', 'GraphQL', 'REST API', 'Microservices',
+  'PostgreSQL', 'MySQL', 'MongoDB', 'Redis', 'Firebase', 'Supabase', 'Snowflake', 'BigQuery',
+  'AWS', 'Azure', 'GCP', 'Docker', 'Kubernetes', 'Terraform', 'CI/CD', 'GitHub Actions',
+  'Jenkins', 'Linux', 'Git', 'Kafka', 'RabbitMQ', 'Airflow', 'Spark', 'dbt', 'ETL',
+  'Power BI', 'Tableau', 'Excel', 'DAX', 'Pandas', 'NumPy', 'Scikit-learn', 'TensorFlow',
+  'PyTorch', 'OpenCV', 'NLP', 'LLM', 'RAG', 'LangChain', 'Prompt Engineering', 'Machine Learning',
+  'System Design', 'Unit Testing', 'Pytest', 'Jest', 'Playwright', 'Selenium', 'Agile', 'Scrum',
+  'OAuth', 'JWT', 'RBAC', 'Observability', 'Prometheus', 'Grafana', 'Streamlit', 'Figma',
+];
+
+function extractMissingJdSkills(resumeText: string, jdText: string): string[] {
+  if (!jdText || jdText.length < 20) return [];
+  const resLow = resumeText.toLowerCase();
+  const jdLow = jdText.toLowerCase();
+  const missing: string[] = [];
+  for (const term of JD_TECH_VOCAB) {
+    const tLow = term.toLowerCase();
+    const esc = tLow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re =
+      tLow.length <= 3 ? new RegExp(`(?:^|[^a-z0-9+#])${esc}(?:$|[^a-z0-9+#])`, 'i') : null;
+    const inJd = re ? re.test(jdLow) : jdLow.includes(tLow);
+    if (!inJd) continue;
+    const inRes = re ? re.test(resLow) : resLow.includes(tLow);
+    if (!inRes) missing.push(term);
+    if (missing.length >= 10) break;
+  }
+  return missing;
+}
+
+/**
+ * Performs a zero-AI-credit completeness check on the parsed resume before generation.
+ * Surfaces only genuinely missing or weak items that recruiters expect, and lets the
+ * candidate supply real facts (or explicitly enter NA) in one pass before calling the LLM.
+ */
+export function analyzeResumeGaps(params: {
+  parsedData: Record<string, unknown> | undefined;
+  rawText: string;
+  jobDescriptionText?: string;
+  companyName?: string;
+  jobTitle?: string;
+}): ResumePreCheckResult {
+  const { parsedData, rawText, jobDescriptionText = '', companyName = '', jobTitle = '' } = params;
+  const data = asObject(parsedData);
+  const contact = asObject(data.contact);
+  const lower = rawText.toLowerCase();
+
+  const presentSections: string[] = [];
+  const questions: PreCheckQuestion[] = [];
+
+  // Track core completeness checks (10 signals -> clean percentage)
+  let totalChecks = 0;
+  let passedChecks = 0;
+  const check = (present: boolean, label?: string) => {
+    totalChecks += 1;
+    if (present) {
+      passedChecks += 1;
+      if (label) presentSections.push(label);
+    }
+  };
+
+  // Contact basics
+  const hasEmail = Boolean(asString(contact.email)) || /\S+@\S+\.\S+/.test(rawText);
+  const hasPhone = Boolean(asString(contact.phone));
+  const hasLocation = Boolean(asString(contact.location));
+  check(hasEmail, 'Email');
+  check(hasPhone, 'Phone');
+  check(hasLocation, 'Location');
+
+  if (!hasPhone) {
+    questions.push({
+      id: 'phone',
+      category: 'contact',
+      priority: 'high',
+      title: 'Phone Number',
+      question: 'Your phone number was not detected. Recruiters usually need a quick way to reach you.',
+      placeholder: 'e.g. +91 98765 43210 (or type NA)',
+      inputType: 'text',
+    });
+  }
+  if (!hasLocation) {
+    questions.push({
+      id: 'location',
+      category: 'contact',
+      priority: 'medium',
+      title: 'City & Country / Remote Status',
+      question: 'Where are you based (helps ATS location filters and relocation/remote matching)?',
+      placeholder: 'e.g. Bengaluru, India (or Remote / NA)',
+      inputType: 'text',
+    });
+  }
+
+  // Clickable profiles
+  const hasLinkedin = Boolean(asString(contact.linkedin)) || lower.includes('linkedin.com');
+  const hasGithub = Boolean(asString(contact.github)) || lower.includes('github.com');
+  const hasPortfolio =
+    Boolean(asString(contact.website)) ||
+    /\b(?:portfolio|vercel\.app|netlify\.app|github\.io|behance\.net|dribbble\.com)\b/i.test(rawText);
+
+  check(hasLinkedin, 'LinkedIn');
+  if (!hasLinkedin) {
+    questions.push({
+      id: 'linkedin',
+      category: 'contact',
+      priority: 'high',
+      title: 'LinkedIn Profile URL',
+      question: 'Adding a LinkedIn URL increases recruiter callback rates and verifies your background.',
+      placeholder: 'https://linkedin.com/in/your-handle (or type NA)',
+      inputType: 'text',
+    });
+  }
+  if (!hasGithub) {
+    questions.push({
+      id: 'github',
+      category: 'contact',
+      priority: 'medium',
+      title: 'GitHub Profile URL',
+      question: 'For technical or data roles, hiring managers often open GitHub to verify real code.',
+      placeholder: 'https://github.com/your-username (or type NA if non-technical)',
+      inputType: 'text',
+    });
+  }
+  if (!hasPortfolio) {
+    questions.push({
+      id: 'portfolio',
+      category: 'contact',
+      priority: 'optional',
+      title: 'Portfolio / Live Demo / Website',
+      question: 'Have a personal website, project demo, Kaggle, or design portfolio link to showcase?',
+      placeholder: 'https://your-portfolio.com (or type NA)',
+      inputType: 'text',
+    });
+  }
+
+  // Quantified metrics / impact
+  const hasMetrics =
+    /\b\d+\s*(?:%|percent|x|k\+|m\+|hours?|hrs?|days?|weeks?|months?|users?|customers?|records?|clients?|students?|projects?|ms|sec|seconds?)\b/i.test(
+      rawText,
+    ) || /[\$₹€£]\s*\d/.test(rawText);
+  check(hasMetrics, 'Quantified Impact');
+  if (!hasMetrics) {
+    questions.push({
+      id: 'metrics',
+      category: 'impact',
+      priority: 'high',
+      title: 'Measurable Numbers & Impact',
+      question:
+        'Resumes with concrete numbers stand out dramatically. Can you share any real figures (e.g. users served, % improvement, hours saved, team size, records processed, scores/accuracy)?',
+      placeholder:
+        'e.g. Trained 120+ students; cut query latency by 35%; achieved 91% accuracy on 5K samples (or type NA)',
+      inputType: 'textarea',
+    });
+  }
+
+  // Projects
+  const hasProjects = asList(data.projects).length > 0;
+  check(hasProjects, 'Projects');
+  if (!hasProjects) {
+    questions.push({
+      id: 'projects',
+      category: 'experience',
+      priority: 'high',
+      title: 'Projects / Key Implementations',
+      question:
+        'No dedicated Projects section was found. Projects prove hands-on ability — especially when pivoting roles or applying as a fresher.',
+      placeholder:
+        'One per line: e.g. Smart Expense Tracker — React, Node.js, MongoDB (built auth + analytics dashboard) (or type NA)',
+      inputType: 'textarea',
+    });
+  }
+
+  // Education details (CGPA / Graduation year / Coursework)
+  const eduList = asList(data.education);
+  const hasEdu = eduList.length > 0;
+  check(hasEdu, 'Education');
+  const hasEduDetails =
+    /\b(?:cgpa|gpa|percentage|%)\b/i.test(rawText) && /\b20\d{2}\b/.test(rawText);
+  if (!hasEdu || !hasEduDetails) {
+    questions.push({
+      id: 'education_details',
+      category: 'credentials',
+      priority: 'medium',
+      title: hasEdu ? 'Graduation Year / CGPA / Relevant Coursework' : 'Education Details',
+      question: hasEdu
+        ? 'Your education is listed, but graduation year, CGPA/GPA, or relevant coursework can strengthen ATS screening.'
+        : 'Add your degree, college/university, graduation year, and CGPA/percentage if applicable.',
+      placeholder:
+        'e.g. B.E. CSE, JCE Belagavi (2023–2027), CGPA 8.6/10; Coursework: DBMS, OS, DSA (or type NA)',
+      inputType: 'text',
+    });
+  }
+
+  // Certifications
+  const hasCerts = asList(data.certifications).length > 0;
+  check(hasCerts, 'Certifications');
+  if (!hasCerts) {
+    questions.push({
+      id: 'certifications',
+      category: 'credentials',
+      priority: 'medium',
+      title: 'Certifications / Bootcamps / Courses',
+      question: 'Have you completed any verified certificates, online courses, or bootcamps (AWS, Coursera, NPTEL, Google, etc.)?',
+      placeholder: 'One per line: e.g. AWS Cloud Practitioner (2025); NPTEL Python (or type NA)',
+      inputType: 'textarea',
+    });
+  }
+
+  // Awards & Achievements
+  const hasAwards = asList(data.awards).length > 0 || /\b(?:award|hackathon|winner|rank|scholarship|honor|honour|medal|finalist)\b/i.test(rawText);
+  check(hasAwards, 'Awards & Honors');
+  if (!hasAwards) {
+    questions.push({
+      id: 'awards',
+      category: 'extras',
+      priority: 'optional',
+      title: 'Awards, Hackathons & Achievements',
+      question: 'Any hackathon wins, scholarships, academic ranks, competitions, or recognition worth highlighting?',
+      placeholder: 'One per line: e.g. 2nd Place, Smart India Hackathon Internal Round 2025 (or type NA)',
+      inputType: 'textarea',
+    });
+  }
+
+  // Leadership / Volunteering / Extracurriculars
+  const hasVolunteer =
+    asList(data.volunteering).length > 0 ||
+    asList(data.volunteer).length > 0 ||
+    /\b(?:volunteer|ngo|club coordinator|president|treasurer|nss|community|event coordinator|lead)\b/i.test(
+      rawText,
+    );
+  if (!hasVolunteer) {
+    questions.push({
+      id: 'volunteer',
+      category: 'extras',
+      priority: 'optional',
+      title: 'Leadership, Clubs & Volunteering',
+      question: 'Any college clubs, NGO volunteering, mentoring, open-source contributions, or event leadership?',
+      placeholder: 'One per line: e.g. Coordinator, Coding Club (2024–2025) — organized 3 workshops (or type NA)',
+      inputType: 'textarea',
+    });
+  }
+
+  // Publications / Research / Patents
+  const hasPubs =
+    asList(data.publications).length > 0 || /\b(?:publication|research paper|ieee|journal|patent|conference)\b/i.test(rawText);
+  if (!hasPubs) {
+    questions.push({
+      id: 'publications',
+      category: 'extras',
+      priority: 'optional',
+      title: 'Publications, Research or Patents',
+      question: 'Have you published a paper, presented research, filed a patent, or written technical articles?',
+      placeholder: 'e.g. IEEE Conference Paper on IoT Monitoring (2025) (or type NA)',
+      inputType: 'textarea',
+    });
+  }
+
+  // Languages
+  const hasLangs = asList(data.languages).length > 0 || /\blanguages?\s*:/i.test(rawText);
+  if (!hasLangs) {
+    questions.push({
+      id: 'languages',
+      category: 'extras',
+      priority: 'optional',
+      title: 'Languages Spoken',
+      question: 'Which spoken languages would you like listed (optional, great for client-facing or global teams)?',
+      placeholder: 'e.g. English, Hindi, Marathi (or type NA)',
+      inputType: 'text',
+    });
+  }
+
+  // Target-JD Skill Gaps (zero-AI deterministic check!)
+  const missingJdSkills = extractMissingJdSkills(rawText, jobDescriptionText);
+  if (missingJdSkills.length > 0) {
+    questions.unshift({
+      id: 'missing_skills',
+      category: 'role_fit',
+      priority: 'high',
+      title: `Skills Mentioned in ${companyName || 'the JD'} Not Seen on Your Resume`,
+      question:
+        'Click or type ONLY the skills below that you genuinely know (even from projects or coursework). Leave out anything you do not know, or click NA.',
+      placeholder: 'Type verified skills you have, comma-separated (or type NA)',
+      inputType: 'text',
+      suggestedValues: missingJdSkills,
+    });
+  }
+
+  // Career-pivot / Extra Context (always helpful, clearly optional)
+  questions.push({
+    id: 'career_pivot_notes',
+    category: 'role_fit',
+    priority: 'optional',
+    title: `Anything Else to Highlight for ${jobTitle || 'This Role'}?`,
+    question:
+      'If you are switching careers or want specific work emphasized over your older focus, briefly tell us what matters most (e.g. "Focus on my engineering & API builds, not training sessions").',
+    placeholder: 'e.g. Emphasize hands-on Python, FastAPI, and ML builds (or type NA)',
+    inputType: 'textarea',
+  });
+
+  const completenessPercent = totalChecks > 0 ? Math.round((passedChecks / totalChecks) * 100) : 70;
+
+  return {
+    completenessPercent,
+    presentSections,
+    missingCount: questions.filter((q) => q.priority !== 'optional').length,
+    questions,
+    naHint: 'Type "NA" or click the NA button on any question that does not apply to you — those items will be completely skipped and never invented.',
+  };
+}
+
+/**
+ * Deterministically merges candidate-confirmed pre-check answers into the parsed
+ * resume data + text before calling the optimizer (zero extra LLM calls).
+ * Every answer marked NA / N/A / none / blank is strictly ignored.
+ */
+export function applyUserSupplement(
+  parsedData: Record<string, unknown> | undefined,
+  parsedText: string,
+  rawSupplement: Record<string, unknown> | undefined,
+): { data: Record<string, unknown>; text: string; appliedKeys: string[] } {
+  const data: Record<string, unknown> = { ...(parsedData || {}) };
+  const contact: Record<string, unknown> = { ...asObject(data.contact) };
+  if (!rawSupplement || typeof rawSupplement !== 'object') {
+    return { data, text: parsedText, appliedKeys: [] };
+  }
+
+  const appliedKeys: string[] = [];
+  const appendix: string[] = [];
+
+  const getClean = (key: string): string | null => {
+    const val = rawSupplement[key];
+    if (typeof val !== 'string' || isNotApplicableValue(val)) return null;
+    return val.trim();
+  };
+
+  // Contact updates
+  for (const [suppKey, contactKey, label] of [
+    ['phone', 'phone', 'Phone'],
+    ['location', 'location', 'Location'],
+    ['linkedin', 'linkedin', 'LinkedIn'],
+    ['github', 'github', 'GitHub'],
+    ['portfolio', 'website', 'Portfolio'],
+  ] as const) {
+    const v = getClean(suppKey);
+    if (v) {
+      contact[contactKey] = v;
+      appliedKeys.push(suppKey);
+      appendix.push(`${label}: ${v}`);
+    }
+  }
+  data.contact = contact;
+
+  // Missing JD skills confirmed by the candidate
+  const skillsVal = getClean('missing_skills');
+  if (skillsVal) {
+    const addedSkills = splitCsvItems(skillsVal);
+    if (addedSkills.length > 0) {
+      const existing = Array.isArray(data.skills)
+        ? (data.skills as unknown[]).map((s) => (typeof s === 'string' ? s : '')).filter(Boolean)
+        : [];
+      const seen = new Set(existing.map((s) => s.toLowerCase()));
+      for (const s of addedSkills) {
+        if (!seen.has(s.toLowerCase())) {
+          seen.add(s.toLowerCase());
+          existing.push(s);
+        }
+      }
+      data.skills = existing;
+      appliedKeys.push('missing_skills');
+      appendix.push(`Confirmed Skills: ${addedSkills.join(', ')}`);
+    }
+  }
+
+  // Projects
+  const projVal = getClean('projects');
+  if (projVal) {
+    const items = splitLinesOrItems(projVal);
+    if (items.length > 0) {
+      const existing = Array.isArray(data.projects) ? [...(data.projects as unknown[])] : [];
+      for (const item of items) {
+        existing.push({ title: item, description: item });
+      }
+      data.projects = existing;
+      appliedKeys.push('projects');
+      appendix.push(`Projects:\n${items.map((i) => `- ${i}`).join('\n')}`);
+    }
+  }
+
+  // Certifications, Awards, Volunteer, Publications, Languages
+  const mergeList = (key: string, dataKey: string, label: string, csv = false) => {
+    const v = getClean(key);
+    if (!v) return;
+    const items = csv ? splitCsvItems(v) : splitLinesOrItems(v);
+    if (items.length === 0) return;
+    const existing = Array.isArray(data[dataKey]) ? [...(data[dataKey] as unknown[])] : [];
+    for (const item of items) {
+      existing.push(dataKey === 'volunteering' ? { title: item, description: item } : item);
+    }
+    data[dataKey] = existing;
+    appliedKeys.push(key);
+    appendix.push(`${label}:\n${items.map((i) => `- ${i}`).join('\n')}`);
+  };
+
+  mergeList('certifications', 'certifications', 'Certifications');
+  mergeList('awards', 'awards', 'Awards & Achievements');
+  mergeList('volunteer', 'volunteering', 'Leadership & Volunteering');
+  mergeList('publications', 'publications', 'Publications & Research');
+  mergeList('languages', 'languages', 'Languages', true);
+
+  // Education extra details
+  const eduVal = getClean('education_details');
+  if (eduVal) {
+    const existingEdu = Array.isArray(data.education) ? [...(data.education as unknown[])] : [];
+    if (existingEdu.length === 0) {
+      existingEdu.push({ institution: eduVal, degree: '' });
+    }
+    data.education = existingEdu;
+    appliedKeys.push('education_details');
+    appendix.push(`Education Details: ${eduVal}`);
+  }
+
+  // Quantified metrics & career pivot notes
+  const metricsVal = getClean('metrics');
+  if (metricsVal) {
+    appliedKeys.push('metrics');
+    appendix.push(`Verified Metrics & Quantified Impact:\n${metricsVal}`);
+  }
+  const pivotVal = getClean('career_pivot_notes');
+  if (pivotVal) {
+    appliedKeys.push('career_pivot_notes');
+    appendix.push(`Candidate Framing Preferences:\n${pivotVal}`);
+  }
+
+  const nextText =
+    appendix.length > 0
+      ? `${parsedText.trim()}\n\n--- CANDIDATE-VERIFIED ADDITIONAL INFORMATION ---\n${appendix.join('\n')}`
+      : parsedText;
+
+  return { data, text: nextText, appliedKeys };
+}

@@ -14,6 +14,8 @@ import {
   rerenderEditedResume,
 } from '../services/improver.js';
 import { runGenerationPipeline } from '../services/pipeline.js';
+import { callParserResume } from '../services/clients.js';
+import { analyzeResumeGaps } from '../services/resumePreCheck.js';
 import { StorageService } from '../services/storage.js';
 import type { DensityKey, TemplateKey } from '../types.js';
 import { acquireDemoRunLock, isDemoGenerationBusy, isDemoUser } from '../utils/demo.js';
@@ -64,6 +66,73 @@ export function createGenerationRouter(config: Config, store: MongoStore): Route
     limits: { fileSize: 10 * 1024 * 1024 },
   });
 
+  // POST /api/resume/pre-check — Zero-AI-credit completeness check before generation.
+  // Parses the resume and returns targeted questions for missing details (with NA support).
+  router.post(
+    '/resume/pre-check',
+    requireAuth,
+    upload.single('resumeFile'),
+    async (req: AuthenticatedRequest, res, next) => {
+      try {
+        const resumeFile = req.file;
+        const resumeId = typeof req.body?.resumeId === 'string' ? req.body.resumeId.trim() : '';
+        const jobDescriptionText =
+          typeof req.body?.jobDescriptionText === 'string' ? req.body.jobDescriptionText.trim() : '';
+        const companyName = typeof req.body?.companyName === 'string' ? req.body.companyName.trim() : '';
+        const jobTitle = typeof req.body?.jobTitle === 'string' ? req.body.jobTitle.trim() : '';
+
+        if (!resumeId && !resumeFile) {
+          return next(Errors.validationFailed('SOURCE_NOT_PROVIDED', 'Provide either resumeId or resumeFile.'));
+        }
+        if (resumeId && isDemoUser(req.user)) {
+          return next(
+            Errors.forbidden(
+              'DEMO_HISTORY_DISABLED',
+              'Saved resume library is not available on the demo account. Upload a resume file directly.',
+            ),
+          );
+        }
+
+        let parsedData: Record<string, unknown> | undefined;
+        let rawText = '';
+
+        if (resumeId) {
+          const existing = await store.resumes.findOne(buildIdFilter(resumeId, req.user!._id!));
+          if (!existing) {
+            return next(Errors.notFound('RESUME_NOT_FOUND', 'Resume not found.'));
+          }
+          const raw = (existing.parserResponse?.raw || {}) as Record<string, unknown>;
+          parsedData = (raw.data || {}) as Record<string, unknown>;
+          rawText = typeof raw.text === 'string' ? raw.text : '';
+        } else if (resumeFile) {
+          const parsed = await callParserResume(
+            config,
+            resumeFile.buffer,
+            resumeFile.originalname,
+            resumeFile.mimetype,
+          );
+          parsedData = parsed.data || {};
+          rawText = parsed.text || '';
+        }
+
+        const analysis = analyzeResumeGaps({
+          parsedData,
+          rawText,
+          jobDescriptionText,
+          companyName,
+          jobTitle,
+        });
+
+        res.json({
+          success: true,
+          preCheck: analysis,
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
   // POST /api/resume/generate (supports ?stream=true SSE and ?async=true 202 polling)
   router.post(
     '/resume/generate',
@@ -85,6 +154,17 @@ export function createGenerationRouter(config: Config, store: MongoStore): Route
         const jobTitle = typeof req.body?.jobTitle === 'string' ? req.body.jobTitle.trim() : '';
         const template = (typeof req.body?.template === 'string' ? req.body.template.trim() : 'classic') as TemplateKey;
         const density = (typeof req.body?.density === 'string' ? req.body.density.trim() : 'standard') as DensityKey;
+        let userSupplement: Record<string, unknown> | undefined;
+        if (typeof req.body?.userSupplement === 'string' && req.body.userSupplement.trim()) {
+          try {
+            const parsedSupp = JSON.parse(req.body.userSupplement);
+            if (parsedSupp && typeof parsedSupp === 'object' && !Array.isArray(parsedSupp)) {
+              userSupplement = parsedSupp as Record<string, unknown>;
+            }
+          } catch {
+            return next(Errors.invalidRequest('Field "userSupplement" must be valid JSON.'));
+          }
+        }
 
         if (!companyName) return next(Errors.invalidRequest('Field "companyName" is required.'));
         if (!jobTitle) return next(Errors.invalidRequest('Field "jobTitle" is required.'));
@@ -194,6 +274,7 @@ export function createGenerationRouter(config: Config, store: MongoStore): Route
             jobTitle,
             template,
             density,
+            userSupplement,
             existingHistoryId: genId,
           })
             .catch((err) => {
@@ -234,6 +315,7 @@ export function createGenerationRouter(config: Config, store: MongoStore): Route
               jobTitle,
               template,
               density,
+              userSupplement,
               onStage: (stage, message) => sendEvent('stage', { stage, message }),
             });
             sendEvent('complete', result);
@@ -262,6 +344,7 @@ export function createGenerationRouter(config: Config, store: MongoStore): Route
             jobTitle,
             template,
             density,
+            userSupplement,
           });
 
           if (idempotencyKey && !isDemo) {

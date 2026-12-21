@@ -6,6 +6,7 @@ import type { Config } from '../src/config.js';
 import type { MongoStore } from '../src/db/mongo.js';
 import { normalizeResumeForRenderer } from '../src/services/normalizer.js';
 import { preserveAllSourceSections } from '../src/services/resumeEnricher.js';
+import { applyUserSupplement } from '../src/services/resumePreCheck.js';
 import { computeDeterministicAtsScore } from '../src/services/scorer.js';
 import { generatePublicId } from '../src/utils/ids.js';
 import { hashPassword, verifyPassword } from '../src/utils/password.js';
@@ -685,6 +686,86 @@ describe('backend HTTP API', () => {
     expect((enriched.additional_sections as Array<Record<string, unknown>>).map((s) => s.title)).toEqual([
       'CORE EXPERTISE',
     ]);
+  });
+
+  it('runs zero-AI pre-check gap detection and ignores NA answers in applyUserSupplement', async () => {
+    const { store } = makeFakeStore();
+    const app = createApp(makeTestConfig(), store);
+    const demo = await request(app).post('/api/auth/demo');
+    const token = demo.body.accessToken as string;
+
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/parse')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            fileName: 'resume.txt',
+            fileType: 'txt',
+            text: 'Alex Doe\nalex@example.com\nBuilt web apps using Python and React.',
+            data: {
+              contact: { name: 'Alex Doe', email: 'alex@example.com' },
+              skills: ['Python', 'React'],
+              experience: [{ title: 'Developer', company: 'Startup', description: 'Built web apps.' }],
+              projects: [],
+              education: [],
+              certifications: [],
+              awards: [],
+              languages: [],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    }));
+
+    try {
+      const checkRes = await request(app)
+        .post('/api/resume/pre-check')
+        .set('Authorization', `Bearer ${token}`)
+        .field('companyName', 'Stripe')
+        .field('jobTitle', 'Backend Engineer')
+        .field('jobDescriptionText', 'Hiring Backend Engineer with Python, Docker, Kubernetes, and PostgreSQL.')
+        .attach('resumeFile', Buffer.from('Alex Doe'), 'resume.txt');
+
+      expect(checkRes.status).toBe(200);
+      expect(checkRes.body.success).toBe(true);
+      const ids = (checkRes.body.preCheck.questions as Array<{ id: string }>).map((q) => q.id);
+      expect(ids).toContain('linkedin');
+      expect(ids).toContain('projects');
+      expect(ids).toContain('metrics');
+      expect(ids).toContain('missing_skills');
+      const skillQ = (checkRes.body.preCheck.questions as Array<{ id: string; suggestedValues?: string[] }>).find(
+        (q) => q.id === 'missing_skills',
+      );
+      expect(skillQ?.suggestedValues).toContain('Docker');
+      expect(skillQ?.suggestedValues).toContain('Kubernetes');
+
+      const merged = applyUserSupplement(
+        { contact: { name: 'Alex Doe' }, skills: ['Python'], projects: [], awards: [], certifications: [] },
+        'Alex Doe resume',
+        {
+          linkedin: 'https://linkedin.com/in/alex-doe',
+          missing_skills: 'Docker',
+          projects: 'Expense Tracker — FastAPI, React',
+          awards: 'NA',
+          publications: 'Not Applicable',
+          certifications: 'N/A',
+          volunteer: 'none',
+        },
+      );
+
+      expect(merged.appliedKeys).toEqual(['linkedin', 'missing_skills', 'projects']);
+      expect((merged.data.contact as Record<string, unknown>).linkedin).toBe('https://linkedin.com/in/alex-doe');
+      expect(merged.data.skills).toEqual(['Python', 'Docker']);
+      expect((merged.data.projects as unknown[]).length).toBe(1);
+      expect((merged.data.awards as unknown[]).length).toBe(0);
+      expect((merged.data.certifications as unknown[]).length).toBe(0);
+      expect(merged.text).toContain('Expense Tracker');
+      expect(merged.text).not.toContain('Not Applicable');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('formats downstream 422 Pydantic errors into clear human-readable messages', async () => {

@@ -6,6 +6,7 @@ import type {
   GenerationHistoryItem,
   GenerationSummaryResponse,
   ResumeItem,
+  ResumePreCheckResult,
   ScrapedJobPosting,
   TemplateKey,
   User,
@@ -183,6 +184,27 @@ export async function deleteResume(resumeId: string): Promise<void> {
   await apiFetch(`/api/resume/${encodeURIComponent(resumeId)}`, { method: 'DELETE' });
 }
 
+export async function preCheckResume(params: {
+  resumeId?: string;
+  resumeFile?: File;
+  jobDescriptionText?: string;
+  companyName?: string;
+  jobTitle?: string;
+}): Promise<ResumePreCheckResult> {
+  const form = new FormData();
+  if (params.resumeId) form.append('resumeId', params.resumeId);
+  else if (params.resumeFile) form.append('resumeFile', params.resumeFile);
+  if (params.jobDescriptionText) form.append('jobDescriptionText', params.jobDescriptionText);
+  if (params.companyName) form.append('companyName', params.companyName);
+  if (params.jobTitle) form.append('jobTitle', params.jobTitle);
+
+  const data = await apiFetch<{ success: true; preCheck: ResumePreCheckResult }>(
+    '/api/resume/pre-check',
+    { method: 'POST', body: form },
+  );
+  return data.preCheck;
+}
+
 export async function generateOptimizedResumeStream(
   params: {
     resumeId?: string;
@@ -193,6 +215,7 @@ export async function generateOptimizedResumeStream(
     jobTitle: string;
     template: TemplateKey;
     density?: DensityKey;
+    userSupplement?: Record<string, string>;
   },
   onStage?: (stage: string, message: string) => void,
 ): Promise<GenerationSummaryResponse> {
@@ -207,6 +230,9 @@ export async function generateOptimizedResumeStream(
   form.append('jobTitle', params.jobTitle);
   form.append('template', params.template);
   if (params.density) form.append('density', params.density);
+  if (params.userSupplement && Object.keys(params.userSupplement).length > 0) {
+    form.append('userSupplement', JSON.stringify(params.userSupplement));
+  }
 
   const send = () => {
     const headers = new Headers();

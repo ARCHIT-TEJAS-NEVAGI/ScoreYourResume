@@ -149,6 +149,25 @@ export interface SemanticStats {
   missingCount: number;
 }
 
+export interface PreCheckQuestion {
+  id: string;
+  category: 'contact' | 'impact' | 'experience' | 'credentials' | 'extras' | 'role_fit';
+  priority: 'high' | 'medium' | 'optional';
+  title: string;
+  question: string;
+  placeholder: string;
+  inputType: 'text' | 'textarea';
+  suggestedValues?: string[];
+}
+
+export interface ResumePreCheckResult {
+  completenessPercent: number;
+  presentSections: string[];
+  missingCount: number;
+  questions: PreCheckQuestion[];
+  naHint: string;
+}
+
 export interface ScrapedJobPosting {
   url: string;
   source: 'greenhouse-api' | 'lever-api' | 'ashby-api' | 'json-ld' | 'html-content';

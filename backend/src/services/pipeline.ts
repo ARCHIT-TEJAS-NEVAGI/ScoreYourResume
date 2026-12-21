@@ -29,6 +29,7 @@ import { computeResumeDiff } from './diff.js';
 import { buildImprovementPlan } from './improver.js';
 import { normalizeResumeForRenderer } from './normalizer.js';
 import { preserveAllSourceSections } from './resumeEnricher.js';
+import { applyUserSupplement } from './resumePreCheck.js';
 import { computeDeterministicAtsScore } from './scorer.js';
 import { StorageService } from './storage.js';
 
@@ -45,6 +46,7 @@ export interface GeneratePipelineInput {
   jobTitle: string;
   template: TemplateKey;
   density?: DensityKey;
+  userSupplement?: Record<string, unknown>;
   existingHistoryId?: string;
   onStage?: StageCallback;
 }
@@ -183,6 +185,23 @@ export async function runGenerationPipeline(
       { _id: historyOid },
       { $set: { resumeId: resumeDoc._id } },
     );
+
+    // Merge candidate-confirmed pre-check answers (ignoring any marked "NA")
+    // directly into the RAG source-of-truth BEFORE optimizing & verifying.
+    if (input.userSupplement && Object.keys(input.userSupplement).length > 0) {
+      const merged = applyUserSupplement(
+        parsedResume.data,
+        parsedResume.text,
+        input.userSupplement,
+      );
+      if (merged.appliedKeys.length > 0) {
+        parsedResume = {
+          ...parsedResume,
+          data: merged.data,
+          text: merged.text,
+        };
+      }
+    }
 
     let jdDoc: JobDescriptionDoc;
     let parsedJd: ParserJobDescriptionResponse;

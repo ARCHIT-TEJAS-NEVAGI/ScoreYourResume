@@ -16,8 +16,16 @@ import {
   generateOptimizedResumeStream,
   getGeneratedResumeDetail,
   importJobDescriptionFromUrl,
+  preCheckResume,
 } from '../api';
-import type { DensityKey, GeneratedResumeDetail, ResumeItem, TemplateKey } from '../types';
+import type {
+  DensityKey,
+  GeneratedResumeDetail,
+  ResumeItem,
+  ResumePreCheckResult,
+  TemplateKey,
+} from '../types';
+import { PreCheckModal } from './PreCheckModal';
 import { ResultView } from './ResultView';
 
 interface StudioViewProps {
@@ -92,6 +100,8 @@ export function StudioView({
   const [density, setDensity] = useState<DensityKey>('standard');
 
   const [running, setRunning] = useState(false);
+  const [checkingGaps, setCheckingGaps] = useState(false);
+  const [preCheckData, setPreCheckData] = useState<ResumePreCheckResult | null>(null);
   const [currentStage, setCurrentStage] = useState<string>('parsing');
   const [stageMessage, setStageMessage] = useState<string>('');
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -110,17 +120,14 @@ export function StudioView({
     return () => window.clearInterval(timer);
   }, [running]);
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-
+  function validateFormInputs(): boolean {
     if (resumeSourceMode === 'upload' && !resumeFile) {
       setError('Please select a resume file to upload.');
-      return;
+      return false;
     }
     if (resumeSourceMode === 'existing' && !selectedResumeId) {
       setError('Please choose an existing resume from your library.');
-      return;
+      return false;
     }
     if ((jdMode === 'text' || jdMode === 'url') && jdText.trim().length < 20) {
       setError(
@@ -128,13 +135,18 @@ export function StudioView({
           ? 'Please click "Fetch Job Details" first to import the job description, or switch to Paste Text.'
           : 'Job description text must be at least 20 characters.',
       );
-      return;
+      return false;
     }
     if (jdMode === 'file' && !jdFile) {
       setError('Please select a job description file.');
-      return;
+      return false;
     }
+    return true;
+  }
 
+  async function runGeneration(userSupplement?: Record<string, string>) {
+    setError(null);
+    setPreCheckData(null);
     setRunning(true);
     setCurrentStage('parsing');
     setStageMessage('Starting optimization pipeline...');
@@ -150,6 +162,7 @@ export function StudioView({
           jobTitle: jobTitle.trim(),
           template,
           density,
+          userSupplement,
         },
         (stage, message) => {
           setCurrentStage(stage === 'repairing' ? 'verifying' : stage);
@@ -168,6 +181,34 @@ export function StudioView({
       );
     } finally {
       setRunning(false);
+    }
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!validateFormInputs()) return;
+
+    // Step 1 (0 AI credits): Inspect resume for missing details and ask the user first
+    setCheckingGaps(true);
+    try {
+      const preCheck = await preCheckResume({
+        resumeId: resumeSourceMode === 'existing' ? selectedResumeId : undefined,
+        resumeFile: resumeSourceMode === 'upload' ? resumeFile || undefined : undefined,
+        jobDescriptionText: jdMode === 'text' || jdMode === 'url' ? jdText.trim() : undefined,
+        companyName: companyName.trim(),
+        jobTitle: jobTitle.trim(),
+      });
+      if (preCheck.questions.length > 0) {
+        setPreCheckData(preCheck);
+      } else {
+        await runGeneration();
+      }
+    } catch {
+      // If pre-check encounters a transient issue, fall through cleanly to direct generation
+      await runGeneration();
+    } finally {
+      setCheckingGaps(false);
     }
   }
 
@@ -229,10 +270,20 @@ export function StudioView({
         </p>
       </div>
 
-      <form
-        onSubmit={handleSubmit}
-        className="paper-card rounded-2xl p-6 md:p-8 space-y-8"
-      >
+      {preCheckData ? (
+        <PreCheckModal
+          preCheck={preCheckData}
+          companyName={companyName.trim()}
+          jobTitle={jobTitle.trim()}
+          running={running}
+          onBack={() => setPreCheckData(null)}
+          onProceed={(answers) => void runGeneration(answers)}
+        />
+      ) : (
+        <form
+          onSubmit={handleSubmit}
+          className="paper-card rounded-2xl p-6 md:p-8 space-y-8"
+        >
         {/* Step 1: Resume Source */}
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -620,25 +671,44 @@ export function StudioView({
               : 'Every tailored bullet is audited against your original resume with 5-factor scoring.'}
           </p>
 
-          <button
-            type="submit"
-            disabled={running}
-            className="btn-accent inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl disabled:opacity-60 font-semibold text-sm"
-          >
-            {running ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Tailoring Resume...
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-4 h-4" />
-                Tailor &amp; Score Resume
-              </>
-            )}
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={running || checkingGaps}
+              onClick={() => {
+                setError(null);
+                if (validateFormInputs()) void runGeneration();
+              }}
+              className="px-4 py-3 rounded-xl border border-rule bg-cream hover:border-ink-muted disabled:opacity-60 text-xs sm:text-sm font-semibold text-ink transition"
+            >
+              Skip check &amp; generate
+            </button>
+            <button
+              type="submit"
+              disabled={running || checkingGaps}
+              className="btn-accent inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl disabled:opacity-60 font-semibold text-sm"
+            >
+              {checkingGaps ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Checking Missing Details...
+                </>
+              ) : running ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Tailoring Resume...
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-4 h-4" />
+                  Check Details &amp; Continue
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </form>
+      )}
 
       {result && (
         <div className="space-y-4">

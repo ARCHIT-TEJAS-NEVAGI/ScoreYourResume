@@ -125,6 +125,27 @@ async function searchCompanyPage(companyName: string): Promise<string | null> {
   return typeof preferred?.title === 'string' ? preferred.title : null;
 }
 
+async function searchDuckDuckGoCompany(companyName: string): Promise<{
+  title: string;
+  description: string;
+  summary: string;
+  sourceUrl: string | null;
+} | null> {
+  const query = encodeURIComponent(companyName);
+  const data = await fetchJsonWithTimeout(
+    `https://api.duckduckgo.com/?q=${query}&format=json&no_html=1&skip_disambig=1`,
+  );
+  if (!data) return null;
+  const abstractText = typeof data.AbstractText === 'string' ? data.AbstractText.trim() : '';
+  if (!abstractText || abstractText.length < 30) return null;
+  return {
+    title: typeof data.Heading === 'string' && data.Heading.trim() ? data.Heading.trim() : companyName,
+    description: typeof data.Entity === 'string' ? data.Entity.trim() : '',
+    summary: normalizeSummary(abstractText),
+    sourceUrl: typeof data.AbstractURL === 'string' && data.AbstractURL.trim() ? data.AbstractURL.trim() : null,
+  };
+}
+
 /**
  * Looks up concise public context for the target company so resume tailoring
  * aligns naturally with the company's domain, products, and mission alongside
@@ -175,6 +196,25 @@ export async function researchCompany(
   }
 
   if (!summaryData) {
+    const ddg = await searchDuckDuckGoCompany(cleaned);
+    if (ddg) {
+      const ddgProfile: CompanyProfile = {
+        name: displayName,
+        title: ddg.title,
+        description: ddg.description || (jobTitle ? `Target role: ${jobTitle}` : ''),
+        summary: ddg.summary,
+        sourceUrl: ddg.sourceUrl,
+        researched: true,
+        focusKeywords: Array.from(
+          new Set([
+            ...extractFocusKeywords(`${ddg.description} ${ddg.summary}`),
+            ...extractFocusKeywords(`${jobTitle || ''} ${jobDescriptionText || ''}`),
+          ]),
+        ).slice(0, 10),
+      };
+      cache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, profile: ddgProfile });
+      return ddgProfile;
+    }
     cache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS / 6, profile: fallback });
     return fallback;
   }

@@ -122,14 +122,16 @@ export function buildOptimizerPrompt(input: OptimizerRequest): string {
 
   let prompt = composePrompt(OPTIMIZER, vars, payload);
   const ragDirectives = [
-    '## Full-Resume RAG Grounding & Section Completeness',
-    '- Treat the ENTIRE original resume text and parsed sections as your RAG base (authoritative source of truth).',
-    '- Your goal is to IMPROVE and ELEVATE every section present in the original resume — NEVER trim it down to just summary, skills, experience, and education.',
-    '- ALWAYS include and highlight: contact.title (professional headline), Projects / Key Implementations (with technologies and impact bullets when present), Certifications, Languages, Awards, Volunteer work, Publications, and ALL custom sections (e.g. Core Expertise, Key Implementations, Achievements) in additional_sections.',
-    targetCompany ? `- Target Company: ${targetCompany}` : '',
-    targetRole ? `- Target Role: ${targetRole}` : '',
-    companySummary ? `- Verified Public Company Background: ${companySummary}` : '',
-    '- STRICT RULE: Only highlight real facts from the original resume. Never invent facts.',
+    '## Full-Resume RAG Grounding, Role-Pivot Reframing & Target-Company Alignment',
+    targetCompany ? `- TARGET COMPANY: ${targetCompany}` : '',
+    targetRole ? `- TARGET JOB ROLE: ${targetRole}` : '',
+    companySummary ? `- VERIFIED PUBLIC COMPANY CONTEXT: ${companySummary}` : '',
+    '- CRITICAL CAREER-PIVOT RULE: The candidate may be pivoting from a DIFFERENT prior identity (for example, corporate trainer -> software engineer, teacher -> product/curriculum designer, freelancer -> full-time IC, student -> backend developer, analyst -> data engineer). DO NOT copy-paste their old persona if it clashes with the target role.',
+    `- HEADLINE (contact.title): Rewrite contact.title specifically to position the candidate for "${targetRole || 'the target role'}" using their real verified strengths (never blindly keep an outdated trainer/student/old-role headline unless the JD asks for it).`,
+    `- SUMMARY (summary): COMPLETELY rewrite the professional summary from scratch for "${targetRole || 'the target role'}"${targetCompany ? ` at ${targetCompany}` : ''}. Lead with the candidate's strongest transferable execution, technical stack, systems, projects, and outcomes proven in the original resume that directly solve what this company and JD need. Drop old-role identity clichés (like "delivering training", "instructor", "seeking an entry-level opportunity") unless the JD explicitly requests them.`,
+    '- BULLET REFRAMING (SAME FACTS, TARGET-ROLE LENS): Keep every historical employer, job title, and date 100% accurate and truthful, BUT rewrite every bullet point to foreground the hands-on building, engineering, automation, analysis, architecture, debugging, deployment, API, or business-execution aspects ALREADY present in the original resume that match the target role & company.',
+    '- PRIORITIZATION & COMPLETENESS: Treat the ENTIRE original resume as your RAG source of truth. Reorder skills, experience emphasis, and projects so the most JD/company-relevant items appear first. NEVER collapse the resume to just 3-4 bare sections — keep and polish Projects / Key Implementations (with technologies & bullets), Certifications, Languages, Awards, Volunteer work, Publications, and all custom sections in additional_sections.',
+    '- STRICT TRUTHFULNESS: Every skill, tool, employer, degree, date, certification, and metric MUST come strictly from the original resume. Never fabricate or invent facts.',
     '- OUTPUT FORMAT: Return ONE compact JSON object with EXACTLY top-level keys {"resume":{...},"atsAnalysis":{...}}.',
   ].filter(Boolean);
   prompt += `\n\n---\n\n${ragDirectives.join('\n')}`;
@@ -167,8 +169,9 @@ export function buildVerifierPrompt(input: VerifierRequest): string {
   let prompt = composePrompt(VERIFIER, vars, payload);
   prompt +=
     '\n\n---\n\n## Practical Verification Note\n' +
+    '- Career-pivot reframing IS ALLOWED and EXPECTED: rewriting contact.title for the target role, completely rewriting the summary around transferable verified skills, reordering skills/projects, and reframing bullets to emphasize hands-on execution already present in the original resume must NOT fail verification.\n' +
     '- Do NOT fail verification solely for grammar/wording improvements, bullet reordering, date normalization, or moving an existing section (e.g. "KEY IMPLEMENTATIONS" -> "projects").\n' +
-    '- Set passed=false ONLY for clear fabricated facts (invented employers, degrees, dates, certifications, or fake numerical metrics not present in the original resume).';
+    '- Set passed=false ONLY for clear fabricated facts (invented employers, degrees, dates, certifications, tools never in the original resume, or fake numerical metrics).';
   return prompt;
 }
 

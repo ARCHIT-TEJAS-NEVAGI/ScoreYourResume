@@ -62,7 +62,14 @@ class PDFParser(BaseParser):
         pages: list[str] = []
         for index in range(page_count):
             base = ""
-            if pdfplumber_pages is not None and index < len(pdfplumber_pages):
+            if pdf is not None:
+                # Try universal column-aware layout extraction first when a page
+                # has a genuine center/sidebar vertical partition (e.g. 2-column resumes).
+                col_text = _extract_multicolumn_page(pdf, index)
+                if col_text is not None:
+                    base = col_text
+
+            if not base.strip() and pdfplumber_pages is not None and index < len(pdfplumber_pages):
                 base = pdfplumber_pages[index] or ""
             if not base.strip() and pdf is not None:
                 base = pdf[index].get_text() or ""
@@ -96,6 +103,183 @@ def _pdfplumber_pages(file_path: Path) -> list[str] | None:
         if _is_encryption_error(exc):
             raise PasswordProtectedError() from exc
         return None
+
+
+def _extract_multicolumn_page(pdf: object, index: int) -> str | None:
+    """Detect and extract genuine 2-column / center-partitioned PDF pages.
+
+    Works universally for:
+    - Full-page 2-column resumes (sidebar + main or 50/50 split)
+    - Mixed layouts (full-width header, 2-column middle band, full-width lower band)
+
+    Returns ``None`` when the page is single-column so callers keep the default
+    ``pdfplumber`` extraction unchanged.
+    """
+    try:
+        page = pdf[index]
+        page_w = float(page.rect.width or 0)
+        if page_w <= 0:
+            return None
+        words = page.get_text("words") or []  # (x0, y0, x1, y1, text, block, line, word)
+    except Exception:
+        return None
+
+    if len(words) < 12:
+        return None
+
+    # Group words into visual horizontal rows using vertical center tolerance
+    words_sorted = sorted(words, key=lambda w: (round(w[1], 1), w[0]))
+    rows: list[list[tuple]] = []
+    for w in words_sorted:
+        if not str(w[4]).strip():
+            continue
+        wy = (float(w[1]) + float(w[3])) / 2.0
+        if rows:
+            prev_y = sum((float(pw[1]) + float(pw[3])) / 2.0 for pw in rows[-1]) / len(rows[-1])
+            if abs(wy - prev_y) <= 4.5:
+                rows[-1].append(w)
+                continue
+        rows.append([w])
+
+    if len(rows) < 4:
+        return None
+
+    def _find_gutter_in_rows(row_slice: list[list[tuple]]) -> float | None:
+        """Find a clear vertical whitespace gutter across a group of rows."""
+        if len(row_slice) < 3:
+            return None
+        best_x: float | None = None
+        best_score = -1.0
+        lo = int(page_w * 0.24)
+        hi = int(page_w * 0.72)
+        step = max(4, int(page_w * 0.01))
+
+        for x in range(lo, hi, step):
+            straddling = 0
+            left_rows = 0
+            right_rows = 0
+            min_gap = page_w
+            for row in row_slice:
+                has_left = False
+                has_right = False
+                max_l = -1.0
+                min_r = page_w + 1.0
+                for w in row:
+                    wx0, wx1 = float(w[0]), float(w[2])
+                    if wx0 < x < wx1:
+                        straddling += 1
+                    elif wx1 <= x:
+                        has_left = True
+                        if wx1 > max_l:
+                            max_l = wx1
+                    elif wx0 >= x:
+                        has_right = True
+                        if wx0 < min_r:
+                            min_r = wx0
+                if has_left:
+                    left_rows += 1
+                if has_right:
+                    right_rows += 1
+                if has_left and has_right:
+                    min_gap = min(min_gap, min_r - max_l)
+
+            if straddling == 0 and left_rows >= 3 and right_rows >= 3 and min_gap >= 12.0:
+                score = min_gap + (min(left_rows, right_rows) * 2.0)
+                if score > best_score:
+                    best_score = score
+                    best_x = float(x)
+        return best_x
+
+    def _row_has_wide_gap(row: list[tuple], split_x: float) -> bool:
+        """True if row respects the vertical column gutter at ``split_x``."""
+        has_left = False
+        has_right = False
+        max_l = -1.0
+        min_r = page_w + 1.0
+        for w in row:
+            wx0, wx1 = float(w[0]), float(w[2])
+            if wx0 < split_x < wx1:
+                return False
+            if wx1 <= split_x:
+                has_left = True
+                max_l = max(max_l, wx1)
+            else:
+                has_right = True
+                min_r = min(min_r, wx0)
+        if has_left and has_right:
+            return (min_r - max_l) >= 12.0
+        return True
+
+    def _format_row(row: list[tuple]) -> str:
+        return " ".join(str(w[4]).strip() for w in sorted(row, key=lambda w: w[0]) if str(w[4]).strip())
+
+    # First check whether the whole page (minus short top/bottom spanning rows) splits cleanly
+    gutter = _find_gutter_in_rows(rows)
+    if gutter is not None:
+        left_lines = []
+        right_lines = []
+        for row in rows:
+            lw = [w for w in row if float(w[2]) <= gutter]
+            rw = [w for w in row if float(w[0]) >= gutter]
+            if lw:
+                left_lines.append(_format_row(lw))
+            if rw:
+                right_lines.append(_format_row(rw))
+        return "\n".join(left_lines) + "\n\n" + "\n".join(right_lines)
+
+    # Otherwise scan for mixed vertical bands (e.g. full-width header + 2-column middle + full-width footer)
+    # Identify rows that naturally contain a wide horizontal gap (>= 18pt) between two word clusters
+    def _row_gap_midpoint(row: list[tuple]) -> float | None:
+        if len(row) < 2:
+            return None
+        ordered = sorted(row, key=lambda w: float(w[0]))
+        best_gap = 0.0
+        mid = None
+        for i in range(len(ordered) - 1):
+            gap = float(ordered[i + 1][0]) - float(ordered[i][2])
+            cand_mid = (float(ordered[i][2]) + float(ordered[i + 1][0])) / 2.0
+            if page_w * 0.24 <= cand_mid <= page_w * 0.72 and gap > best_gap:
+                best_gap = gap
+                mid = cand_mid
+        return mid if best_gap >= 18.0 else None
+
+    segments: list[tuple[bool, list[list[tuple]]]] = []
+    cur_two: bool | None = None
+    cur_rows: list[list[tuple]] = []
+    for row in rows:
+        is_two = _row_gap_midpoint(row) is not None
+        if cur_two is None or is_two == cur_two:
+            cur_two = is_two
+            cur_rows.append(row)
+        else:
+            segments.append((cur_two, cur_rows))
+            cur_two = is_two
+            cur_rows = [row]
+    if cur_rows and cur_two is not None:
+        segments.append((cur_two, cur_rows))
+
+    found_multicolumn = False
+    out_parts: list[str] = []
+    for is_two, seg_rows in segments:
+        seg_gutter = _find_gutter_in_rows(seg_rows) if is_two and len(seg_rows) >= 3 else None
+        if seg_gutter is not None and all(_row_has_wide_gap(r, seg_gutter) for r in seg_rows):
+            found_multicolumn = True
+            left_lines = []
+            right_lines = []
+            for row in seg_rows:
+                lw = [w for w in row if float(w[2]) <= seg_gutter]
+                rw = [w for w in row if float(w[0]) >= seg_gutter]
+                if lw:
+                    left_lines.append(_format_row(lw))
+                if rw:
+                    right_lines.append(_format_row(rw))
+            out_parts.append("\n".join(left_lines) + "\n\n" + "\n".join(right_lines))
+        else:
+            out_parts.append("\n".join(_format_row(r) for r in seg_rows))
+
+    if not found_multicolumn:
+        return None
+    return "\n\n".join(part for part in out_parts if part.strip())
 
 
 def _open_pymupdf(file_path: Path) -> object | None:
