@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { Config } from '../src/config.js';
 import type { MongoStore } from '../src/db/mongo.js';
+import { cleanAndDedupeExtractedText } from '../src/services/jdScraper.js';
 import { normalizeResumeForRenderer } from '../src/services/normalizer.js';
 import { preserveAllSourceSections } from '../src/services/resumeEnricher.js';
 import { applyUserSupplement } from '../src/services/resumePreCheck.js';
@@ -1089,5 +1090,39 @@ describe('backend HTTP API', () => {
       expect(googleResult.posting.url).toContain('999999-data-scientist-search');
       expect(googleResult.posting.jobTitle).toBe('Data Scientist, Search');
     }
+
+    // 5. Deduplicates repeated JD blocks, strips aggregator footer noise, and preserves 100% of unique content
+    const noisyAggregator = [
+      'Post a job',
+      'Back to all jobs',
+      'Data Analyst @ Microsoft',
+      'Responsibilities:',
+      'Perform data analysis and visualization using appropriate tools including SQL, Kusto, Power BI and Excel.',
+      'Develop solutions leveraging automation technologies such as Power Automate, PowerApps and Copilot to automate and transform business processes.',
+      'Required/Minimum Qualifications:',
+      'Bachelor Degree in Statistics, Mathematics, Data Science, Computer Science or related field AND 2+ years experience in data analysis and reporting.',
+      'Familiarity with data warehousing, ETL processes, and Azure Data Factory / Azure Synapse.',
+      'Apply now',
+      'Please mention: "I found this job at DataAnalyst.com" in your application, it will help us offer you more opportunities.',
+      'Oops! Something went wrong while submitting the form.',
+      // Duplicate mobile copy
+      'Perform data analysis and visualization using appropriate tools including SQL, Kusto, Power BI and Excel.',
+      'Develop solutions leveraging automation technologies such as Power Automate, PowerApps and Copilot to automate and transform business processes.',
+      'Bachelor Degree in Statistics, Mathematics, Data Science, Computer Science or related field AND 2+ years experience in data analysis and reporting.',
+      'Apply now',
+      'Featured data analyst jobs',
+      'Primerica Financial Services — Insurance — Duluth, GA',
+      'Academy for Continued Healthcare Learning (ACHL) — Education — Chicago, IL',
+    ].join('\n');
+
+    const cleaned = cleanAndDedupeExtractedText(noisyAggregator);
+    expect(cleaned).toContain('SQL, Kusto, Power BI and Excel');
+    expect(cleaned).toContain('Power Automate, PowerApps and Copilot');
+    expect(cleaned).toContain('Azure Data Factory / Azure Synapse');
+    expect(cleaned.split('SQL, Kusto, Power BI and Excel').length - 1).toBe(1);
+    expect(cleaned).not.toContain('DataAnalyst.com');
+    expect(cleaned).not.toContain('Oops! Something went wrong');
+    expect(cleaned).not.toContain('Primerica');
+    expect(cleaned).not.toContain('ACHL');
   });
 });

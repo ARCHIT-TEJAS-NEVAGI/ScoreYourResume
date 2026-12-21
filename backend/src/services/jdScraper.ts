@@ -168,6 +168,69 @@ function decodeHtmlEntities(input: string): string {
     });
 }
 
+const AGGREGATOR_NOISE_LINE_RE =
+  /^(?:post a job|back to all jobs|apply now|view company|all jobs|salary guide|looking for a career change\?|apply now thank you for reporting|oops!\s*something went wrong while submitting the form\.?|please mention[:\s]+[“"'`]?i found this job at\b.*|please let the company know that you found this position on our job board.*|apply to business analyst jobs,\s*at our network site\.?|businessanalyst\.com|average data analyst salary in the .*)$/i;
+
+const RELATED_JOBS_FOOTER_RE =
+  /^(?:featured|similar|related|recommended|more)\s+(?:[a-z0-9 &/-]{0,40}\s+)?jobs$/i;
+
+export function cleanAndDedupeExtractedText(raw: string): string {
+  const rawLines = raw
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .replace(
+          /\b(?:work_outline|expand_more|expand_less|arrow_back|arrow_forward|navigate_next|navigate_before|person_outline|noogler_hat|keyboard_arrow_down|more_vert)\b/gi,
+          ' ',
+        )
+        .replace(/[ \t]+/g, ' ')
+        .trim(),
+    )
+    .filter((line) => line.length > 0 && !/^[a-z0-9]+_[a-z0-9_]+$/i.test(line));
+
+  // Trim trailing "Featured / Similar / Related ... jobs" footer ONLY once we
+  // already have a substantial JD body (>= 600 chars) and the heading sits in
+  // the bottom 35% of the document — never risks truncating real JD content.
+  let lines = rawLines;
+  let runningChars = 0;
+  const totalChars = rawLines.reduce((acc, l) => acc + l.length + 1, 0);
+  for (let i = 0; i < rawLines.length; i += 1) {
+    const line = rawLines[i];
+    if (
+      RELATED_JOBS_FOOTER_RE.test(line) &&
+      runningChars >= 600 &&
+      runningChars >= totalChars * 0.65
+    ) {
+      lines = rawLines.slice(0, i);
+      break;
+    }
+    runningChars += line.length + 1;
+  }
+
+  // Drop exact aggregator spam lines and deduplicate repeated paragraphs/lines
+  // (e.g. desktop + mobile duplicate copies on job boards) while preserving
+  // every unique sentence, bullet, requirement, and qualification verbatim.
+  const seenSubstantial = new Set<string>();
+  const out: string[] = [];
+  for (const line of lines) {
+    if (AGGREGATOR_NOISE_LINE_RE.test(line)) continue;
+    const norm = line.toLowerCase().replace(/^•\s*/, '').replace(/\s+/g, ' ').trim();
+    if (!norm) continue;
+    // Always collapse consecutive duplicates
+    if (out.length > 0) {
+      const prevNorm = out[out.length - 1].toLowerCase().replace(/^•\s*/, '').replace(/\s+/g, ' ').trim();
+      if (prevNorm === norm) continue;
+    }
+    // Deduplicate repeated substantial lines (>= 28 chars) anywhere in the page
+    if (norm.length >= 28) {
+      if (seenSubstantial.has(norm)) continue;
+      seenSubstantial.add(norm);
+    }
+    out.push(line);
+  }
+  return out.join('\n').trim();
+}
+
 function htmlToCleanText(html: string): string {
   let text = html;
   // Remove non-content tags, UI chrome, and icon ligature elements completely
@@ -187,24 +250,7 @@ function htmlToCleanText(html: string): string {
   text = text.replace(/<br\s*\/?>/gi, '\n');
   text = text.replace(/<[^>]+>/g, ' ');
   text = decodeHtmlEntities(text);
-  // Normalize whitespace while preserving paragraph structure and dropping icon/nav tokens
-  const lines = text
-    .split(/\r?\n/)
-    .map((line) =>
-      line
-        .replace(
-          /\b(?:work_outline|expand_more|expand_less|arrow_back|arrow_forward|navigate_next|navigate_before|person_outline|noogler_hat|keyboard_arrow_down|more_vert)\b/gi,
-          ' ',
-        )
-        .replace(/[ \t]+/g, ' ')
-        .trim(),
-    )
-    .filter((line) => line.length > 0 && !/^[a-z0-9]+_[a-z0-9_]+$/i.test(line));
-  const deduped: string[] = [];
-  for (const line of lines) {
-    if (deduped[deduped.length - 1] !== line) deduped.push(line);
-  }
-  return deduped.join('\n').trim();
+  return cleanAndDedupeExtractedText(text);
 }
 
 function extractMeta(html: string, key: string): string {

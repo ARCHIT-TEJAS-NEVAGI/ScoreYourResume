@@ -53,6 +53,12 @@ const ATS_HOSTS_RE =
 const LOGIN_WALLED_HOSTS_RE =
   /(?:linkedin\.com|glassdoor\.|naukri\.com|indeed\.com|ziprecruiter\.com|foundit\.in|monster\.com|ambitionbox\.com)/i;
 
+const AGGREGATOR_HOSTS_RE =
+  /(?:dataanalyst\.com|businessanalyst\.com|builtin\.com|wellfound\.com|remotive\.com|weworkremotely\.com|dice\.com|simplyhired\.com)/i;
+
+const EXPIRED_LABEL_RE =
+  /\bstatus\s*:\s*expired\b/i;
+
 // Generic search-results / directory pages that list dozens of jobs instead of one posting
 const SEARCH_LISTING_URL_RE =
   /(?:\/jobs\/results\/?(?:[?#]|$)|\/search-results\/?(?:[?#]|$)|\/jobs\/?\?(?:.*&)?(?:q|query|search|keyword|location)=|\/careers\/?(?:[?#]|$)|\/jobs\/?(?:[?#]|$)|\/open-positions\/?(?:[?#]|$))/i;
@@ -159,8 +165,10 @@ function scoreCandidate(
   if (ATS_HOSTS_RE.test(item.url)) score += 18;
   if (/(?:\/jobs?\/|\/careers?\/|\/positions?\/|\/openings?\/)/i.test(item.url)) score += 10;
   if (isSearchListingUrl(item.url)) score -= 35;
+  if (AGGREGATOR_HOSTS_RE.test(item.url)) score -= 6;
   if (LOGIN_WALLED_HOSTS_RE.test(item.url)) score -= 8;
   if (DEAD_OR_EXPIRED_RE.test(`${item.title} ${item.snippet}`)) score -= 40;
+  if (EXPIRED_LABEL_RE.test(`${item.title} ${item.snippet}`)) score -= 12;
   if (SEARCH_RESULTS_CHROME_RE.test(`${item.title} ${item.snippet}`)) score -= 30;
   // Boost URLs that look like a single job posting detail page (numeric ID / UUID / slug)
   if (/\/(?:jobs?|positions?|openings?|results)\/(?:\d{4,}|[a-f0-9-]{8,})/i.test(item.url)) {
@@ -349,6 +357,11 @@ export async function autoFindJobDescription(params: {
   const scrapable = normalized
     .filter((c) => !c.manualOnly && !isSearchListingUrl(c.url))
     .slice(0, MAX_SCRAPE_ATTEMPTS);
+
+  // Prefer live (non-expired) postings; only fall back to an aggregator posting
+  // marked "Status: Expired" if no live posting was readable — preserves full
+  // JD usefulness when official career sites are JS-only/unavailable.
+  let expiredFallback: AutoFindFoundResult | null = null;
   for (const cand of scrapable) {
     try {
       const posting = await doScrape(cand.url);
@@ -361,12 +374,20 @@ export async function autoFindJobDescription(params: {
           alternatives: normalized.filter((n) => n.url !== cand.url).slice(0, 4).map(toPublic),
           companySummary,
         };
+        if (EXPIRED_LABEL_RE.test(posting.descriptionText)) {
+          if (!expiredFallback) expiredFallback = foundResult;
+          continue;
+        }
         cache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, result: foundResult });
         return foundResult;
       }
     } catch {
       // Try next best candidate URL
     }
+  }
+  if (expiredFallback) {
+    cache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, result: expiredFallback });
+    return expiredFallback;
   }
 
   const notFound: AutoFindNotFoundResult = {
