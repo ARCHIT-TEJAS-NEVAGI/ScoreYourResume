@@ -46,6 +46,9 @@ function setRefreshCookie(res: Response, refreshToken: string, config: Config) {
     httpOnly: true,
     secure: isProd,
     sameSite: isProd ? 'none' : 'lax',
+    // CHIPS (Partitioned) allows the cross-site refresh cookie between Vercel and Render
+    // even when third-party cookies are restricted in Chrome.
+    ...(isProd ? { partitioned: true } : {}),
     maxAge: 30 * 24 * 60 * 60 * 1000,
     path: '/',
   });
@@ -388,6 +391,7 @@ export function createAuthRouter(config: Config, store: MongoStore): Router {
       httpOnly: true,
       secure: isProd,
       sameSite: isProd ? 'none' : 'lax',
+      ...(isProd ? { partitioned: true } : {}),
     });
     res.json({
       success: true,

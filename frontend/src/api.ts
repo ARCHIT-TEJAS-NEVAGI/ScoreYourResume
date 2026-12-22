@@ -17,6 +17,8 @@ import type {
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
 let accessToken: string | null = null;
+let refreshInFlight: Promise<boolean> | null = null;
+let sessionExpiredHandler: (() => void) | null = null;
 
 export function setAccessToken(token: string | null) {
   accessToken = token;
@@ -24,6 +26,25 @@ export function setAccessToken(token: string | null) {
 
 export function getAccessToken(): string | null {
   return accessToken;
+}
+
+export function setSessionExpiredHandler(handler: (() => void) | null) {
+  sessionExpiredHandler = handler;
+}
+
+function isTokenExpiringSoon(token: string | null, bufferSec = 120): boolean {
+  if (!token) return true;
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return true;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded)) as { exp?: number };
+    if (typeof payload.exp !== 'number') return false;
+    return payload.exp * 1000 - Date.now() <= bufferSec * 1000;
+  } catch {
+    return false;
+  }
 }
 
 export class ApiClientError extends Error {
@@ -39,20 +60,32 @@ export class ApiClientError extends Error {
 }
 
 async function refreshAccessToken(): Promise<boolean> {
-  try {
-    const res = await fetch(`${API_BASE}/api/auth/refresh`, {
-      method: 'POST',
-      credentials: 'include',
-    });
-    if (!res.ok) return false;
-    const data = (await res.json()) as { accessToken?: string };
-    if (data.accessToken) {
-      accessToken = data.accessToken;
-      return true;
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      if (!res.ok) return false;
+      const data = (await res.json()) as { accessToken?: string };
+      if (data.accessToken) {
+        accessToken = data.accessToken;
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      refreshInFlight = null;
     }
-    return false;
-  } catch {
-    return false;
+  })();
+  return refreshInFlight;
+}
+
+async function ensureFreshAccessToken(): Promise<void> {
+  if (accessToken && isTokenExpiringSoon(accessToken)) {
+    await refreshAccessToken();
   }
 }
 
@@ -61,6 +94,9 @@ async function apiFetch<T>(
   init: RequestInit = {},
   retryOn401 = true,
 ): Promise<T> {
+  if (!path.startsWith('/api/auth/')) {
+    await ensureFreshAccessToken();
+  }
   const headers = new Headers(init.headers || {});
   if (accessToken) {
     headers.set('Authorization', `Bearer ${accessToken}`);
@@ -80,6 +116,8 @@ async function apiFetch<T>(
     if (refreshed) {
       return apiFetch<T>(path, init, false);
     }
+    accessToken = null;
+    sessionExpiredHandler?.();
   }
 
   if (!res.ok) {
@@ -236,6 +274,8 @@ export async function generateOptimizedResumeStream(
     form.append('userSupplement', JSON.stringify(params.userSupplement));
   }
 
+  await ensureFreshAccessToken();
+
   const send = () => {
     const headers = new Headers();
     if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
@@ -251,7 +291,17 @@ export async function generateOptimizedResumeStream(
   let res = await send();
   if (res.status === 401) {
     const refreshed = await refreshAccessToken();
-    if (refreshed) res = await send();
+    if (refreshed) {
+      res = await send();
+    } else {
+      accessToken = null;
+      sessionExpiredHandler?.();
+      throw new ApiClientError(
+        401,
+        'SESSION_EXPIRED',
+        'Your session expired. Please sign in again to generate your resume.',
+      );
+    }
   }
 
   if (!res.ok || !res.body) {

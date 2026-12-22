@@ -21,7 +21,7 @@ export function issueTokens(
   user: UserDoc,
   config: Config,
 ): { accessToken: string; refreshToken: string; expiresIn: number } {
-  const expiresIn = 900; // 15 minutes
+  const expiresIn = 7200; // 2 hours (reduces mid-session expiries during tailoring & cold starts)
   const accessToken = jwt.sign(
     { sub: user.publicId, email: user.email, type: 'access' } satisfies TokenPayload,
     config.jwtAccessSecret,

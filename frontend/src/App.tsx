@@ -5,6 +5,7 @@ import {
   listResumes,
   logout,
   restoreSession,
+  setSessionExpiredHandler,
 } from './api';
 import { AuthView } from './components/AuthView';
 import { BrandMark } from './components/BrandMark';
@@ -21,6 +22,7 @@ export function App() {
   const [resumes, setResumes] = useState<ResumeItem[]>([]);
   const [generations, setGenerations] = useState<GenerationHistoryItem[]>([]);
   const [preselectedResumeId, setPreselectedResumeId] = useState<string | undefined>(undefined);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
 
   const isDemo = Boolean(user?.isDemo);
 
@@ -38,6 +40,19 @@ export function App() {
       // Errors surface per view when actions are taken
     }
   }, [user]);
+
+  useEffect(() => {
+    setSessionExpiredHandler(() => {
+      setUser(null);
+      setResumes([]);
+      setGenerations([]);
+      setPreselectedResumeId(undefined);
+      setTab('studio');
+      setSessionNotice('Your session expired. Please sign in again to continue.');
+      setGuestView('login');
+    });
+    return () => setSessionExpiredHandler(null);
+  }, []);
 
   useEffect(() => {
     restoreSession()
@@ -80,11 +95,24 @@ export function App() {
       return <LandingPage onEnterAuth={(mode) => setGuestView(mode)} />;
     }
     return (
-      <AuthView
-        initialMode={guestView}
-        onBack={() => setGuestView('landing')}
-        onAuthenticated={setUser}
-      />
+      <div className="min-h-screen flex flex-col">
+        {sessionNotice && (
+          <div className="bg-ochre-soft border-b border-ochre-border text-ink px-4 py-2.5 text-center text-xs sm:text-sm font-medium">
+            {sessionNotice}
+          </div>
+        )}
+        <AuthView
+          initialMode={guestView}
+          onBack={() => {
+            setSessionNotice(null);
+            setGuestView('landing');
+          }}
+          onAuthenticated={(u) => {
+            setSessionNotice(null);
+            setUser(u);
+          }}
+        />
+      </div>
     );
   }
 
